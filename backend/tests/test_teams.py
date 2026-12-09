@@ -4,8 +4,8 @@ from teamspace.infrastructure.persistence import models as m
 
 
 def general_texts(api, user, team):
-    messages = m.Message.objects.filter(channel_id=team["generalChannelId"], type="SYSTEM").order_by("id")
-    return list(messages.values_list("content", flat=True))
+    history = api.call("GET", f"/channels/{team['generalChannelId']}/messages", user).json()["items"]
+    return [msg["content"] for msg in history if msg["type"] == "SYSTEM"]
 
 
 def test_create_team_and_join_with_invite(api):

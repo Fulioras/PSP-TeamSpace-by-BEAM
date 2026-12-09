@@ -7,7 +7,10 @@ from pydantic.alias_generators import to_camel
 from ..domain import entities as e
 from ..domain.enums import (
     Availability,
+    ChannelType,
     DateFormat,
+    MentionType,
+    MessageType,
     Role,
     TaskStatus,
     TimeFormat,
@@ -137,6 +140,61 @@ class TaskOut(ApiModel):
     completed_at: Timestamp | None
 
 
+class ChannelOut(ApiModel):
+    id: int
+    team_id: int
+    name: str
+    type: ChannelType
+    is_default: bool
+    created_at: Timestamp
+    created_by_id: int
+    is_member: bool | None = None
+
+
+class RangeOut(ApiModel):
+    start: int
+    length: int
+
+
+class MentionOut(ApiModel):
+    type: MentionType
+    user_id: int | None
+    tag: str | None
+    display_name: str | None
+    ranges: list[RangeOut]
+
+
+class ReactionSummaryOut(ApiModel):
+    emoji: str
+    count: int
+    reacted_by_me: bool
+
+
+class ParentOut(ApiModel):
+    id: int
+    author: UserRefOut | None
+    preview: str | None
+    is_deleted: bool
+
+
+class MessageOut(ApiModel):
+    id: int
+    channel_id: int
+    type: MessageType
+    author: UserRefOut | None
+    content: str | None
+    created_at: Timestamp
+    edited_at: Timestamp | None
+    edit_count: int
+    is_deleted: bool
+    deleted_at: Timestamp | None
+    parent_id: int | None
+    parent: ParentOut | None
+    reactions: list[ReactionSummaryOut]
+    is_pinned: bool
+    mentions: list[MentionOut]
+
+
 def user_ref_out(ref: e.UserRef | None) -> UserRefOut | None:
     return UserRefOut.model_validate(ref) if ref else None
 
@@ -159,3 +217,21 @@ def team_out(summary: e.TeamSummary) -> TeamOut:
 def member_out(member: e.Member) -> MemberOut:
     return MemberOut(id=member.user.id, tag=member.user.tag, display_name=member.user.display_name,
                      role=member.role, joined_at=member.joined_at)
+
+
+def message_out(view: e.MessageView) -> MessageOut:
+    msg = view.message
+    return MessageOut(
+        id=msg.id, channel_id=msg.channel_id, type=msg.type, author=user_ref_out(msg.author), content=msg.content,
+        created_at=msg.created_at, edited_at=msg.edited_at, edit_count=msg.edit_count, is_deleted=msg.is_deleted,
+        deleted_at=msg.deleted_at, parent_id=msg.parent_id,
+        parent=ParentOut.model_validate(view.parent) if view.parent else None,
+        reactions=[ReactionSummaryOut.model_validate(r) for r in view.reactions], is_pinned=msg.pinned_at is not None,
+        mentions=[
+            MentionOut(type=mention.type, user_id=mention.user.id if mention.user else None,
+                       tag=mention.user.tag if mention.user else None,
+                       display_name=mention.user.display_name if mention.user else None,
+                       ranges=[RangeOut.model_validate(r) for r in mention.ranges])
+            for mention in view.mentions
+        ],
+    )

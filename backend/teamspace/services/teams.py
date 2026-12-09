@@ -13,6 +13,7 @@ from ..domain.ports import (
     EventPublisher,
     InviteRepository,
     RateLimiter,
+    ReadStateRepository,
     TeamRepository,
     UnitOfWork,
     UserRepository,
@@ -29,10 +30,11 @@ FAILED_JOIN_LIMIT = (10, 600)
 
 
 class TeamService:
-    def __init__(self, teams: TeamRepository, channels: ChannelRepository, permissions: PermissionService,
-                 events: EventPublisher, uow: UnitOfWork, clock: Clock) -> None:
+    def __init__(self, teams: TeamRepository, channels: ChannelRepository, read_states: ReadStateRepository,
+                 permissions: PermissionService, events: EventPublisher, uow: UnitOfWork, clock: Clock) -> None:
         self._teams = teams
         self._channels = channels
+        self._read_states = read_states
         self._permissions = permissions
         self._events = events
         self._uow = uow
@@ -47,6 +49,7 @@ class TeamService:
                 id=None, team_id=team.id, name=GENERAL_CHANNEL, type=ChannelType.PUBLIC, is_default=True,
                 created_at=now, created_by_id=user_id,
             ))
+            self._read_states.ensure([user_id], general.id, None, now)
             self._events.join(user_id, [team_group(team.id), channel_group(general.id)])
         return TeamSummary(team, Role.OWNER, 1, general.id)
 

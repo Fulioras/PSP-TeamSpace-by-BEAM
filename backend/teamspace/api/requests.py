@@ -4,9 +4,10 @@ from typing import Annotated
 from pydantic import EmailStr, Field, StringConstraints
 
 from ..contracts.schemas import ApiModel
-from ..domain.enums import DateFormat, Role, TaskStatus, TimeFormat
+from ..domain.enums import ChannelType, DateFormat, Role, TaskStatus, TimeFormat
 
 TeamName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 TaskTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
@@ -84,3 +85,22 @@ class AssigneeIn(ApiModel):
 class StatusIn(ApiModel):
     status: TaskStatus
     comment: Annotated[str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)] = None
+
+
+class ChannelCreateIn(ApiModel):
+    name: ChannelName
+    type: ChannelType
+    member_ids: list[int] = []
+
+
+class ChannelRenameIn(ApiModel):
+    name: ChannelName
+
+
+class MessageIn(ApiModel):
+    content: Annotated[str, Field(min_length=1, max_length=4000)]
+    client_message_id: Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class MessageEditIn(ApiModel):
+    content: Annotated[str, Field(min_length=1, max_length=4000)]

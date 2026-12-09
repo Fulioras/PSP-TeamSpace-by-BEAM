@@ -11,6 +11,7 @@ from ..domain.entities import (
     Member,
     Membership,
     Message,
+    MessageView,
     StoredToken,
     Task,
     Team,
@@ -314,14 +315,73 @@ class DjangoChannelRepository:
         channel.id = row.id
         return channel
 
+    def get(self, channel_id: int) -> Channel | None:
+        row = m.Channel.objects.filter(pk=channel_id).first()
+        return _channel(row) if row else None
+
+    def lock(self, channel_id: int) -> Channel | None:
+        row = m.Channel.objects.select_for_update().filter(pk=channel_id).first()
+        return _channel(row) if row else None
+
+    def save(self, channel: Channel) -> None:
+        m.Channel.objects.filter(pk=channel.id).update(name=channel.name)
+
+    def delete(self, channel_id: int) -> None:
+        m.Channel.objects.filter(pk=channel_id).delete()
+
     def general(self, team_id: int) -> Channel:
         return _channel(m.Channel.objects.get(team_id=team_id, is_default=True))
+
+    def name_taken(self, team_id: int, name: str, exclude_id: int | None = None) -> bool:
+        return m.Channel.objects.filter(team_id=team_id, name__iexact=name).exclude(pk=exclude_id).exists()
+
+    def _viewable_q(self, user_id: int) -> Q:
+        member_of = m.ChannelMember.objects.filter(user_id=user_id).values("channel_id")
+        return Q(type=ChannelType.PUBLIC) | Q(pk__in=member_of)
+
+    def viewable(self, team_id: int, user_id: int) -> list[Channel]:
+        rows = m.Channel.objects.filter(self._viewable_q(user_id), team_id=team_id)
+        return [_channel(row) for row in rows.order_by("-is_default", Lower("name"))]
+
+    def private_not_member(self, team_id: int, user_id: int) -> list[Channel]:
+        rows = m.Channel.objects.filter(team_id=team_id, type=ChannelType.PRIVATE).exclude(self._viewable_q(user_id))
+        channels = [_channel(row) for row in rows]
+        for channel in channels:
+            channel.is_member = False
+        return channels
 
     def public_ids(self, team_id: int) -> list[int]:
         return list(m.Channel.objects.filter(team_id=team_id, type=ChannelType.PUBLIC).values_list("id", flat=True))
 
     def all_ids(self, team_id: int) -> list[int]:
         return list(m.Channel.objects.filter(team_id=team_id).values_list("id", flat=True))
+
+    def is_member(self, channel_id: int, user_id: int) -> bool:
+        return m.ChannelMember.objects.filter(channel_id=channel_id, user_id=user_id).exists()
+
+    def add_members(self, channel_id: int, user_ids: Iterable[int], moment: datetime) -> None:
+        m.ChannelMember.objects.bulk_create(
+            [m.ChannelMember(channel_id=channel_id, user_id=uid, created_at=moment) for uid in user_ids],
+            ignore_conflicts=True,
+        )
+
+    def remove_member(self, channel_id: int, user_id: int) -> bool:
+        return m.ChannelMember.objects.filter(channel_id=channel_id, user_id=user_id).delete()[0] > 0
+
+    def member_refs(self, channel_id: int, after_id: int | None, limit: int) -> list[UserRef]:
+        rows = m.User.objects.filter(pk__in=m.ChannelMember.objects.filter(channel_id=channel_id).values("user_id"))
+        if after_id is not None:
+            rows = rows.filter(pk__gt=after_id)
+        return [_ref(row) for row in rows.order_by("id")[:limit]]
+
+    def private_member_ids(self, channel_id: int) -> list[int]:
+        return list(m.ChannelMember.objects.filter(channel_id=channel_id).values_list("user_id", flat=True))
+
+    def remove_user_from_team_channels(self, team_id: int, user_id: int) -> list[int]:
+        rows = m.ChannelMember.objects.filter(channel__team_id=team_id, user_id=user_id)
+        ids = list(rows.values_list("channel_id", flat=True))
+        rows.delete()
+        return ids
 
 
 class DjangoMessageRepository:
@@ -333,3 +393,52 @@ class DjangoMessageRepository:
         )
         message.id = row.id
         return message
+
+    def get(self, message_id: int) -> Message | None:
+        row = _messages_qs().filter(pk=message_id).first()
+        return _message(row) if row else None
+
+    def lock(self, message_id: int) -> Message | None:
+        locked = m.Message.objects.select_for_update().filter(pk=message_id).exists()
+        return self.get(message_id) if locked else None
+
+    def find_by_client_id(self, author_id: int, client_message_id: str) -> Message | None:
+        row = _messages_qs().filter(author_id=author_id, client_message_id=client_message_id).first()
+        return _message(row) if row else None
+
+    def save(self, message: Message) -> None:
+        m.Message.objects.filter(pk=message.id).update(
+            content=message.content, edit_count=message.edit_count, edited_at=message.edited_at,
+            deleted_at=message.deleted_at, pinned_at=message.pinned_at,
+            pinned_by_id=message.pinned_by.id if message.pinned_by else None,
+        )
+
+    def newest(self, channel_id: int) -> Message | None:
+        row = _messages_qs().filter(channel_id=channel_id).order_by("-created_at", "-id").first()
+        return _message(row) if row else None
+
+    def before(self, channel_id: int, key: SortKey | None, limit: int) -> list[Message]:
+        rows = _messages_qs().filter(channel_id=channel_id)
+        if key:
+            rows = rows.filter(Q(created_at__lt=key[0]) | Q(created_at=key[0], id__lt=key[1]))
+        return [_message(row) for row in rows.order_by("-created_at", "-id")[:limit]]
+
+    def after(self, channel_id: int, key: SortKey, limit: int) -> list[Message]:
+        rows = _messages_qs().filter(Q(created_at__gt=key[0]) | Q(created_at=key[0], id__gt=key[1]),
+                                     channel_id=channel_id)
+        return [_message(row) for row in rows.order_by("created_at", "id")[:limit]]
+
+    def views(self, messages: list[Message], viewer_id: int | None) -> list[MessageView]:
+        return [MessageView(msg) for msg in messages]
+
+
+class DjangoReadStateRepository:
+    def ensure(self, user_ids: Iterable[int], channel_id: int, newest: Message | None, moment: datetime) -> None:
+        m.ReadState.objects.bulk_create([
+            m.ReadState(user_id=uid, channel_id=channel_id, last_read_message_id=newest.id if newest else None,
+                        last_read_at=newest.created_at if newest else moment, updated_at=moment)
+            for uid in user_ids
+        ], ignore_conflicts=True)
+
+    def delete(self, user_id: int, channel_ids: Iterable[int]) -> None:
+        m.ReadState.objects.filter(user_id=user_id, channel_id__in=list(channel_ids)).delete()

@@ -123,6 +123,16 @@ class Channel(models.Model):
         ]
 
 
+class ChannelMember(models.Model):
+    channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name="+")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    created_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "channel_members"
+        constraints = [UniqueConstraint(fields=["channel", "user"], name="channel_members_uniq")]
+
+
 class Message(models.Model):
     channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name="+")
     type = models.CharField(max_length=8)
@@ -142,3 +152,22 @@ class Message(models.Model):
         indexes = [
             models.Index(fields=["channel", "created_at", "id"]),
         ]
+        constraints = [
+            UniqueConstraint(
+                fields=["author", "client_message_id"],
+                condition=Q(client_message_id__isnull=False),
+                name="messages_client_id_uniq",
+            )
+        ]
+
+
+class ReadState(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name="+")
+    last_read_message = models.ForeignKey(Message, on_delete=models.SET_NULL, null=True, related_name="+")
+    last_read_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "read_states"
+        constraints = [UniqueConstraint(fields=["user", "channel"], name="read_states_uniq")]

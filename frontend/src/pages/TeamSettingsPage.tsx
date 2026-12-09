@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, unwrap, type Member } from "../api/client";
+import { api, unwrap, type Channel, type Member } from "../api/client";
 import { ErrorText, Modal, RoleBadge } from "../components/ui";
 import { useMe } from "../hooks/auth";
 import { keys, useMembers } from "../hooks/queries";
@@ -125,6 +125,84 @@ function InvitesSection({ action }: { action: ReturnType<typeof useAction> }) {
   );
 }
 
+function ChannelMembers({ channel, members, action, onClose }: { channel: Channel; members: Member[]; action: ReturnType<typeof useAction>; onClose: () => void }) {
+  const channelId = channel.id!;
+  const { data } = useQuery({
+    queryKey: keys.channelMembers(channelId),
+    queryFn: () => unwrap(api.GET("/channels/{channelId}/members", { params: { path: { channelId }, query: { limit: 50 } } })),
+  });
+  const inChannel = new Set<number | undefined>((data?.items ?? []).map((u) => u.id));
+  return (
+    <Modal title={`Members of 🔒 ${channel.name}`} onClose={onClose}>
+      <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
+        {members.map((m) => (
+          <li key={m.id} className="flex items-center justify-between py-1.5 text-sm">
+            <span>
+              {m.displayName} <span className="text-slate-400">@{m.tag}</span>
+            </span>
+            {inChannel.has(m.id) ? (
+              <button className="btn-secondary" onClick={() => action.mutate(() => unwrap(api.DELETE("/channels/{channelId}/members/{userId}", { params: { path: { channelId, userId: m.id! } } })))}>
+                Remove
+              </button>
+            ) : (
+              <button className="btn-primary" onClick={() => action.mutate(() => unwrap(api.POST("/channels/{channelId}/members", { params: { path: { channelId } }, body: { userId: m.id! } })))}>
+                Add
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <ErrorText error={action.error} />
+    </Modal>
+  );
+}
+
+function ChannelsSection({ members, action }: { members: Member[]; action: ReturnType<typeof useAction> }) {
+  const { team } = useTeamContext();
+  const teamId = team.id!;
+  const [managing, setManaging] = useState<Channel | null>(null);
+  const { data: channels = [] } = useQuery({
+    queryKey: keys.managedChannels(teamId),
+    queryFn: () => unwrap(api.GET("/teams/{teamId}/channels", { params: { path: { teamId }, query: { includePrivate: true } } })).then((r) => r.items ?? []),
+  });
+  const rename = (channel: Channel) => {
+    const name = window.prompt("New channel name", channel.name);
+    if (name?.trim()) action.mutate(() => unwrap(api.PATCH("/channels/{channelId}", { params: { path: { channelId: channel.id! } }, body: { name } })));
+  };
+  return (
+    <section className="card">
+      <h2 className="mb-3 font-semibold">Channels</h2>
+      <ul className="divide-y divide-slate-100">
+        {channels.map((channel) => (
+          <li key={channel.id} className="flex items-center gap-2 py-2 text-sm">
+            <span className="font-medium">
+              {channel.type === "PRIVATE" ? "🔒 " : "# "}
+              {channel.name}
+            </span>
+            {channel.isMember === false && <span className="text-xs text-slate-400">(you are not a member)</span>}
+            {!channel.isDefault && (
+              <span className="ml-auto flex gap-1">
+                {channel.type === "PRIVATE" && (
+                  <button className="btn-secondary" onClick={() => setManaging(channel)}>
+                    Members
+                  </button>
+                )}
+                <button className="btn-secondary" onClick={() => rename(channel)}>
+                  Rename
+                </button>
+                <button className="btn-danger" onClick={() => window.confirm(`Delete ${channel.name} with all its messages?`) && action.mutate(() => unwrap(api.DELETE("/channels/{channelId}", { params: { path: { channelId: channel.id! } } })))}>
+                  Delete
+                </button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {managing && <ChannelMembers channel={managing} members={members} action={action} onClose={() => setManaging(null)} />}
+    </section>
+  );
+}
+
 export default function TeamSettingsPage() {
   const { team, isManager, isOwner } = useTeamContext();
   const teamId = team.id!;
@@ -158,6 +236,7 @@ export default function TeamSettingsPage() {
         )}
         <MembersSection members={members} action={action} />
         {isManager && <InvitesSection action={action} />}
+        {isManager && <ChannelsSection members={members} action={action} />}
         <section className="card border-red-200">
           <h2 className="mb-2 font-semibold text-red-700">Danger zone</h2>
           <div className="flex flex-wrap gap-2">

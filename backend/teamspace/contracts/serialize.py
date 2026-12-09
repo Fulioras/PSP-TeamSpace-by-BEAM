@@ -11,7 +11,9 @@ from ..domain import entities as e
 from . import schemas as s
 
 CONVERTERS: dict[type, Callable[[Any], BaseModel]] = {
+    e.MessageView: s.message_out,
     e.Task: s.TaskOut.model_validate,
+    e.Channel: s.ChannelOut.model_validate,
     e.UserRef: s.UserRefOut.model_validate,
     e.Member: s.member_out,
 }

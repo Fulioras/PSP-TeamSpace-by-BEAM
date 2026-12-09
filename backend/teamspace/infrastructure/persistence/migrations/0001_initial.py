@@ -227,6 +227,50 @@ class Migration(migrations.Migration):
                 "db_table": "refresh_tokens",
             },
         ),
+        migrations.CreateModel(
+            name="ReadState",
+            fields=[
+                (
+                    "id",
+                    models.AutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("last_read_at", models.DateTimeField()),
+                ("updated_at", models.DateTimeField()),
+                (
+                    "channel",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.channel",
+                    ),
+                ),
+                (
+                    "last_read_message",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="persistence.message",
+                    ),
+                ),
+                (
+                    "user",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.user",
+                    ),
+                ),
+            ],
+            options={
+                "db_table": "read_states",
+            },
+        ),
         migrations.AddField(
             model_name="message",
             name="author",
@@ -313,6 +357,40 @@ class Migration(migrations.Migration):
                 "db_table": "email_verification_tokens",
             },
         ),
+        migrations.CreateModel(
+            name="ChannelMember",
+            fields=[
+                (
+                    "id",
+                    models.AutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("created_at", models.DateTimeField()),
+                (
+                    "channel",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.channel",
+                    ),
+                ),
+                (
+                    "user",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.user",
+                    ),
+                ),
+            ],
+            options={
+                "db_table": "channel_members",
+            },
+        ),
         migrations.AddField(
             model_name="channel",
             name="created_by",
@@ -382,6 +460,12 @@ class Migration(migrations.Migration):
                 fields=["assignee", "due_date"], name="tasks_assigne_3728f7_idx"
             ),
         ),
+        migrations.AddConstraint(
+            model_name="readstate",
+            constraint=models.UniqueConstraint(
+                fields=("user", "channel"), name="read_states_uniq"
+            ),
+        ),
         migrations.AddIndex(
             model_name="message",
             index=models.Index(
@@ -389,10 +473,24 @@ class Migration(migrations.Migration):
                 name="messages_channel_19cd73_idx",
             ),
         ),
+        migrations.AddConstraint(
+            model_name="message",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("client_message_id__isnull", False)),
+                fields=("author", "client_message_id"),
+                name="messages_client_id_uniq",
+            ),
+        ),
         migrations.AddIndex(
             model_name="invite",
             index=models.Index(
                 fields=["team", "expires_at"], name="invites_team_id_656ec4_idx"
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="channelmember",
+            constraint=models.UniqueConstraint(
+                fields=("channel", "user"), name="channel_members_uniq"
             ),
         ),
         migrations.AddConstraint(

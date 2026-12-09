@@ -183,6 +183,14 @@ class MessageView:
 
 
 @dataclass(slots=True)
+class ReadState:
+    user_id: int
+    channel_id: int
+    last_read_message_id: int | None
+    last_read_at: datetime
+
+
+@dataclass(slots=True)
 class Page[T]:
     items: list[T]
     next_cursor: str | None = None
