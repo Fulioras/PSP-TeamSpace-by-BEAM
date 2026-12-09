@@ -7,6 +7,7 @@ from .enums import (
     DateFormat,
     MentionType,
     MessageType,
+    NotificationType,
     Role,
     TaskStatus,
     TimeFormat,
@@ -183,11 +184,73 @@ class MessageView:
 
 
 @dataclass(slots=True)
+class PinnedSummary:
+    id: int
+    author: UserRef | None
+    preview: str
+    created_at: datetime
+
+
+@dataclass(slots=True)
+class Pin:
+    message: PinnedSummary
+    channel_id: int
+    pinned_by: UserRef | None
+    pinned_at: datetime
+
+
+@dataclass(slots=True)
 class ReadState:
     user_id: int
     channel_id: int
     last_read_message_id: int | None
     last_read_at: datetime
+
+
+@dataclass(slots=True)
+class UnreadChannel:
+    channel_id: int
+    unread_count: int
+    last_read_message_id: int | None
+    last_read_at: datetime
+    first_unread_message_id: int | None
+
+
+@dataclass(slots=True)
+class NewNotification:
+    user_id: int
+    team_id: int
+    type: NotificationType
+    actor_id: int | None
+    created_at: datetime
+    channel_id: int | None = None
+    message_id: int | None = None
+    task_id: int | None = None
+    task_status: TaskStatus | None = None
+
+
+@dataclass(slots=True)
+class NotificationItem:
+    id: int
+    user_id: int
+    team_id: int
+    type: NotificationType
+    actor: UserRef | None
+    channel_id: int | None
+    message_id: int | None
+    task_id: int | None
+    task_status: TaskStatus | None
+    preview: str | None
+    is_read: bool
+    read_at: datetime | None
+    created_at: datetime
+
+
+@dataclass(slots=True)
+class SearchHit:
+    message: Message
+    channel: Channel
+    highlights: list[TextRange]
 
 
 @dataclass(slots=True)

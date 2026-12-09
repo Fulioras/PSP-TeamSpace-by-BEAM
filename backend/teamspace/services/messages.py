@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from ..domain import errors
-from ..domain.entities import Message, MessageView, Page
-from ..domain.enums import MessageType
+from ..domain.entities import Channel, Membership, Message, MessageView, NewNotification, Page, Pin, PinnedSummary
+from ..domain.enums import MentionType, MessageType, NotificationType
 from ..domain.ports import (
     Clock,
     EventPublisher,
@@ -15,6 +16,9 @@ from ..domain.ports import (
     UserRepository,
 )
 from ..domain.rules.cursor import decode_cursor, encode_cursor
+from ..domain.rules.mentions import parse_mentions
+from ..domain.rules.text import preview
+from .notifications import NotificationService
 from .permissions import PermissionService
 
 MAX_EDITS = 5
@@ -27,6 +31,10 @@ def sort_key(message: Message) -> SortKey:
     return message.created_at, message.id
 
 
+def pinned_summary(message: Message) -> PinnedSummary:
+    return PinnedSummary(message.id, message.author, preview(message.content) or "", message.created_at)
+
+
 def clean_content(content: str) -> str:
     text = content.strip()
     if not 1 <= len(text) <= MAX_LENGTH:
@@ -34,11 +42,47 @@ def clean_content(content: str) -> str:
     return text
 
 
+@dataclass(slots=True)
+class MentionResult:
+    user_ids: set[int] = field(default_factory=set)
+    channel: bool = False
+
+
+class MentionService:
+    def __init__(self, messages: MessageRepository, users: UserRepository, permissions: PermissionService,
+                 clock: Clock) -> None:
+        self._messages = messages
+        self._users = users
+        self._permissions = permissions
+        self._clock = clock
+
+    def apply(self, message: Message, channel: Channel, membership: Membership, viewers: set[int]) -> MentionResult:
+        parsed = parse_mentions(message.content or "")
+        refs = self._users.refs_by_tags(parsed.tags)
+        rows: list = [
+            (MentionType.USER, refs[tag].id, ranges)
+            for tag, ranges in parsed.tags.items() if tag in refs and refs[tag].id in viewers
+        ]
+        channel_mention = bool(parsed.channel) and membership.role.is_manager
+        if channel_mention:
+            rows.append((MentionType.CHANNEL, None, parsed.channel))
+        self._messages.replace_mentions(message.id, rows, self._clock.now())
+        return MentionResult({user_id for _, user_id, _ in rows if user_id}, channel_mention)
+
+    def suggestions(self, user_id: int, channel_id: int, query: str) -> tuple[list, bool]:
+        channel, membership = self._permissions.viewable_channel(channel_id, user_id)
+        refs = self._users.tag_prefix(self._permissions.viewer_ids(channel), query.lower(), 8)
+        return refs, membership.role.is_manager
+
+
 class MessageService:
-    def __init__(self, messages: MessageRepository, permissions: PermissionService, users: UserRepository,
-                 events: EventPublisher, limiter: RateLimiter, uow: UnitOfWork, clock: Clock) -> None:
+    def __init__(self, messages: MessageRepository, permissions: PermissionService, mentions: MentionService,
+                 notifications: NotificationService, users: UserRepository, events: EventPublisher,
+                 limiter: RateLimiter, uow: UnitOfWork, clock: Clock) -> None:
         self._messages = messages
         self._permissions = permissions
+        self._mentions = mentions
+        self._notifications = notifications
         self._users = users
         self._events = events
         self._limiter = limiter
@@ -64,12 +108,14 @@ class MessageService:
         message, _, _ = self._permissions.viewable_message(message_id, user_id)
         return self._messages.views([message], user_id)[0]
 
-    def send(self, user_id: int, channel_id: int, content: str, client_message_id: str) -> tuple[MessageView, bool]:
-        channel, _ = self._permissions.viewable_channel(channel_id, user_id)
+    def send(self, user_id: int, channel_id: int, content: str, client_message_id: str,
+             parent_id: int | None) -> tuple[MessageView, bool]:
+        channel, membership = self._permissions.viewable_channel(channel_id, user_id)
         existing = self._messages.find_by_client_id(user_id, client_message_id)
         if existing is not None:
             return self._messages.views([existing], user_id)[0], False
         text = clean_content(content)
+        parent = self._parent(channel.id, parent_id) if parent_id is not None else None
         key = f"send:{user_id}"
         if (retry := self._limiter.retry_after(key, *SEND_LIMIT)) is not None:
             raise errors.TooManyRequests(retry_after=retry)
@@ -78,11 +124,14 @@ class MessageService:
             message = self._messages.add(Message(
                 id=None, channel_id=channel.id, type=MessageType.USER, author=self._users.get(user_id).ref,
                 content=text, created_at=self._clock.now(), client_message_id=client_message_id,
+                parent_id=parent.id if parent else None,
             ))
+            pending = self._after_write(message, channel, membership, parent, set())
             self._events.event(channel.group, "message.created", {
                 "channelId": channel.id, "message": self._messages.views([message], None)[0],
                 "clientMessageId": client_message_id,
             })
+            self._notifications.notify(pending)
         return self._messages.views([message], user_id)[0], True
 
     def edit(self, user_id: int, message_id: int, content: str) -> MessageView:
@@ -99,9 +148,11 @@ class MessageService:
                 raise errors.EditLimitReached()
             message.content, message.edit_count, message.edited_at = text, message.edit_count + 1, self._clock.now()
             self._messages.save(message)
+            pending = self._after_write(message, channel, membership, None, self._notifications.notified_user_ids(message.id))
             self._events.event(channel.group, "message.updated", {
                 "channelId": channel.id, "message": self._messages.views([message], None)[0],
             })
+            self._notifications.notify(pending)
             return self._messages.views([message], user_id)[0]
 
     def delete(self, user_id: int, message_id: int) -> MessageView:
@@ -113,12 +164,42 @@ class MessageService:
                 raise errors.Forbidden()
             if message.is_deleted:
                 return self._messages.views([message], user_id)[0]
+            was_pinned = message.pinned_at is not None
             message.content, message.edited_at, message.deleted_at = None, None, self._clock.now()
+            message.pinned_at = message.pinned_by = None
             self._messages.save(message)
             self._events.event(channel.group, "message.deleted", {
                 "channelId": channel.id, "message": self._messages.views([message], None)[0],
             })
+            if was_pinned:
+                self._events.event(channel.group, "message.unpinned", unpinned_payload(
+                    self._messages, channel.id, message.id, None))
             return self._messages.views([message], user_id)[0]
+
+    def _after_write(self, message: Message, channel: Channel, membership: Membership, parent: Message | None,
+                     already_notified: set[int]) -> list[NewNotification]:
+        viewers = set(self._permissions.viewer_ids(channel))
+        mentions = self._mentions.apply(message, channel, membership, viewers)
+        targets: dict[int, NotificationType] = dict.fromkeys(mentions.user_ids, NotificationType.MENTION)
+        if mentions.channel:
+            for viewer in viewers:
+                targets.setdefault(viewer, NotificationType.CHANNEL_MENTION)
+        if parent and parent.author and parent.author.id in viewers:
+            targets.setdefault(parent.author.id, NotificationType.REPLY)
+        now = self._clock.now()
+        return [
+            NewNotification(user_id=target, team_id=channel.team_id, type=kind, actor_id=message.author.id,
+                            created_at=now, channel_id=channel.id, message_id=message.id)
+            for target, kind in targets.items() if target != message.author.id and target not in already_notified
+        ]
+
+    def _parent(self, channel_id: int, parent_id: int) -> Message:
+        parent = self._messages.get(parent_id)
+        if parent is None or parent.channel_id != channel_id:
+            raise errors.MessageNotFound()
+        if parent.is_deleted:
+            raise errors.ParentMessageDeleted()
+        return parent
 
     def _around(self, channel_id: int, target_id: int, limit: int) -> Page[Message]:
         target = self._messages.get(target_id)
@@ -156,3 +237,69 @@ class MessageService:
     @staticmethod
     def _cursor(direction: str, message: Message) -> str:
         return encode_cursor(direction, message.created_at, message.id)
+
+
+def unpinned_payload(messages: MessageRepository, channel_id: int, message_id: int, unpinned_by: object) -> dict:
+    latest = messages.pins(channel_id, None, 1)
+    return {
+        "channelId": channel_id, "messageId": message_id, "unpinnedBy": unpinned_by,
+        "latestPin": latest[0] if latest else None, "pinnedCount": messages.pin_count(channel_id),
+    }
+
+
+class PinService:
+    MAX_PINS = 50
+
+    def __init__(self, messages: MessageRepository, permissions: PermissionService, users: UserRepository,
+                 events: EventPublisher, uow: UnitOfWork, clock: Clock) -> None:
+        self._messages = messages
+        self._permissions = permissions
+        self._users = users
+        self._events = events
+        self._uow = uow
+        self._clock = clock
+
+    def list(self, user_id: int, channel_id: int, cursor: str | None, limit: int) -> tuple[Page[Pin], int]:
+        channel, _ = self._permissions.viewable_channel(channel_id, user_id)
+        after = decode_cursor(cursor, kinds=(datetime, int)) if cursor else None
+        rows = self._messages.pins(channel.id, after, limit + 1)
+        items = rows[:limit]
+        next_cursor = encode_cursor(items[-1].pinned_at, items[-1].message.id) if len(rows) > limit else None
+        return Page(items, next_cursor), self._messages.pin_count(channel.id)
+
+    def pin(self, user_id: int, channel_id: int, message_id: int) -> Pin:
+        with self._uow.atomic():
+            channel, membership = self._permissions.viewable_channel(channel_id, user_id, lock=True)
+            if not membership.role.is_manager:
+                raise errors.Forbidden()
+            message = self._messages.lock(message_id)
+            if message is None or message.channel_id != channel.id:
+                raise errors.MessageNotFound()
+            if message.is_deleted:
+                raise errors.MessageDeleted()
+            if message.pinned_at is not None:
+                raise errors.AlreadyPinned()
+            if self._messages.pin_count(channel.id) >= self.MAX_PINS:
+                raise errors.PinLimitReached()
+            actor = self._users.get(user_id).ref
+            message.pinned_at, message.pinned_by = self._clock.now(), actor
+            self._messages.save(message)
+            pin = Pin(pinned_summary(message), channel.id, actor, message.pinned_at)
+            self._events.event(channel.group, "message.pinned", {
+                "channelId": channel.id, "message": pin.message, "pinnedBy": actor, "pinnedAt": pin.pinned_at,
+                "pinnedCount": self._messages.pin_count(channel.id),
+            })
+            return pin
+
+    def unpin(self, user_id: int, channel_id: int, message_id: int) -> None:
+        with self._uow.atomic():
+            channel, membership = self._permissions.viewable_channel(channel_id, user_id, lock=True)
+            if not membership.role.is_manager:
+                raise errors.Forbidden()
+            message = self._messages.lock(message_id)
+            if message is None or message.channel_id != channel.id or message.pinned_at is None:
+                raise errors.PinNotFound()
+            message.pinned_at = message.pinned_by = None
+            self._messages.save(message)
+            self._events.event(channel.group, "message.unpinned", unpinned_payload(
+                self._messages, channel.id, message.id, self._users.get(user_id).ref))

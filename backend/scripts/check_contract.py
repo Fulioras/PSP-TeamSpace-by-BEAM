@@ -21,7 +21,7 @@ def main() -> int:
     contract_file = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "openapi.yaml")
     contract = yaml.safe_load(contract_file.read_text(encoding="utf-8"))
     expected = {op for op in operations(contract["paths"]) if op[1] not in EXCLUDED}
-    actual = operations(create_app().openapi()["paths"], "/api/v1")
+    actual = operations(create_app(background_jobs=False).openapi()["paths"], "/api/v1")
     missing, extra = sorted(expected - actual), sorted(actual - expected)
     for method, path in missing:
         print(f"missing: {method} {path}")

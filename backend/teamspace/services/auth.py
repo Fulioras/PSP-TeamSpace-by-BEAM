@@ -27,6 +27,7 @@ from ..domain.rules.tokens import hash_secret, new_secret
 
 VERIFICATION_TTL = timedelta(hours=24)
 REFRESH_TTL = timedelta(days=30)
+UNVERIFIED_TTL = timedelta(days=7)
 FAILED_LOGIN_LIMIT = (10, 600)
 RESEND_LIMIT = (3, 3600)
 
@@ -150,6 +151,9 @@ class AuthService:
 
     def claims(self, access_token: str) -> dict:
         return self._access.decode(access_token)
+
+    def delete_unverified(self) -> int:
+        return self._users.delete_unverified_created_before(self._clock.now() - UNVERIFIED_TTL)
 
     def _open_session(self, user: User) -> Session:
         now = self._clock.now()

@@ -21,6 +21,10 @@ function upsertMessage(pages: MessagePages, message: Message): MessagePages {
   return { ...pages, pages: [...pages.pages.slice(0, -1), { ...last, items: [...last.items, message] }] };
 }
 
+function patchMessage(pages: MessagePages, id: number, patch: (m: Message) => Message): MessagePages {
+  return { ...pages, pages: pages.pages.map((page) => ({ ...page, items: page.items.map((m) => (m.id === id ? patch(m) : m)) })) };
+}
+
 export function useRealtime() {
   const client = useQueryClient();
   const { user } = useAuth();
@@ -31,6 +35,7 @@ export function useRealtime() {
     realtime.start();
     const unsubscribe = realtime.subscribe((event: ServerEvent) => {
       const data = event.data;
+      const teamId = data.teamId as number | undefined;
       switch (event.event) {
         case "connection.ready":
           ["unread", "notifications", "presence", "messages", "tasks", "channels", "members"].forEach((key) =>
@@ -40,10 +45,35 @@ export function useRealtime() {
         case "message.created":
           updateMessages(client, data.channelId, (pages) => upsertMessage(pages, data.message));
           if (data.message.author) typingStore.stop(data.channelId, data.message.author.id);
+          client.invalidateQueries({ queryKey: ["unread"] });
           break;
         case "message.updated":
         case "message.deleted":
           updateMessages(client, data.channelId, (pages) => upsertMessage(pages, data.message));
+          break;
+        case "reaction.added":
+        case "reaction.removed":
+          updateMessages(client, data.channelId, (pages) =>
+            patchMessage(pages, data.messageId, (message) => {
+              const mine = data.user.id === user.id;
+              const others = (message.reactions ?? []).filter((r) => r.emoji !== data.emoji);
+              const current = (message.reactions ?? []).find((r) => r.emoji === data.emoji);
+              if (data.count === 0) return { ...message, reactions: others };
+              const reactedByMe = mine ? event.event === "reaction.added" : current?.reactedByMe ?? false;
+              const next = { emoji: data.emoji, count: data.count, reactedByMe };
+              const reactions = current
+                ? (message.reactions ?? []).map((r) => (r.emoji === data.emoji ? next : r))
+                : [...(message.reactions ?? []), next];
+              return { ...message, reactions };
+            }),
+          );
+          break;
+        case "message.pinned":
+        case "message.unpinned":
+          client.invalidateQueries({ queryKey: keys.pins(data.channelId) });
+          updateMessages(client, data.channelId, (pages) =>
+            patchMessage(pages, data.message?.id ?? data.messageId, (m) => ({ ...m, isPinned: event.event === "message.pinned" })),
+          );
           break;
         case "typing.started":
           if (data.user.id !== user.id) typingStore.start(data.channelId, data.user);
@@ -60,6 +90,7 @@ export function useRealtime() {
         case "channel.joined":
         case "channel.left":
           client.invalidateQueries({ queryKey: ["channels"] });
+          client.invalidateQueries({ queryKey: ["unread"] });
           break;
         case "member.joined":
         case "member.left":
@@ -93,6 +124,13 @@ export function useRealtime() {
           break;
         case "task.deleted":
           client.setQueryData<Task[]>(keys.tasks(data.teamId), (tasks) => tasks?.filter((t) => t.id !== data.taskId));
+          break;
+        case "notification.created":
+        case "notification.read":
+          if (teamId) client.invalidateQueries({ queryKey: keys.notifications(teamId) });
+          break;
+        case "readstate.updated":
+          client.invalidateQueries({ queryKey: ["unread"] });
           break;
       }
     });

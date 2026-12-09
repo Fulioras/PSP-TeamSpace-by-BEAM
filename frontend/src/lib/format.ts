@@ -39,6 +39,14 @@ export function formatDate(value: string, me: Me | null): string {
   return date.toLocaleDateString(LOCALES[me?.dateFormat ?? "AUTO"], { ...DATE_ORDER[me?.dateFormat ?? "AUTO"], timeZone: "UTC" });
 }
 
+export function isoDate(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 export const STATUS_LABELS = { OPEN: "Open", IN_PROGRESS: "In progress", PENDING_REVIEW: "Pending review", DONE: "Done" } as const;
 
 export const AVAILABILITY_LABELS = { AVAILABLE: "Available", BUSY: "Busy", DO_NOT_DISTURB: "Do not disturb" } as const;
+
+export function badge(count: number, cap: number): string {
+  return count > cap ? `${cap}+` : String(count);
+}

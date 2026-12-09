@@ -39,4 +39,4 @@ class MessageAdmin(admin.ModelAdmin):
     list_filter = ("type",)
 
 
-admin.site.register([models.Invite, models.ReadState])
+admin.site.register([models.Invite, models.Notification, models.ReadState, models.Reaction, models.Mention])

@@ -11,6 +11,7 @@ from ..domain.enums import (
     DateFormat,
     MentionType,
     MessageType,
+    NotificationType,
     Role,
     TaskStatus,
     TimeFormat,
@@ -195,6 +196,80 @@ class MessageOut(ApiModel):
     mentions: list[MentionOut]
 
 
+class ReactionsResultOut(ApiModel):
+    message_id: int
+    reactions: list[ReactionSummaryOut]
+
+
+class PinnedSummaryOut(ApiModel):
+    id: int
+    author: UserRefOut | None
+    preview: str
+    created_at: Timestamp
+
+
+class PinOut(ApiModel):
+    message_id: int
+    channel_id: int
+    pinned_by: UserRefOut | None
+    pinned_at: Timestamp
+
+
+class PinListItemOut(ApiModel):
+    message: PinnedSummaryOut
+    pinned_by: UserRefOut | None
+    pinned_at: Timestamp
+
+
+class NotificationOut(ApiModel):
+    id: int
+    type: NotificationType
+    actor: UserRefOut | None
+    channel_id: int | None
+    message_id: int | None
+    task_id: int | None
+    task_status: TaskStatus | None
+    preview: str | None
+    is_read: bool
+    created_at: Timestamp
+
+
+class NotificationReadOut(ApiModel):
+    id: int
+    is_read: bool
+    read_at: Timestamp | None
+
+
+class UnreadChannelOut(ApiModel):
+    channel_id: int
+    unread_count: int
+    last_read_message_id: int | None
+    last_read_at: Timestamp
+    first_unread_message_id: int | None
+
+
+class ReadPositionOut(ApiModel):
+    channel_id: int
+    last_read_message_id: int | None
+    last_read_at: Timestamp
+    unread_count: int
+
+
+class SearchChannelOut(ApiModel):
+    id: int
+    name: str
+    type: ChannelType
+
+
+class SearchResultOut(ApiModel):
+    message_id: int
+    channel: SearchChannelOut
+    author: UserRefOut | None
+    content: str
+    highlights: list[RangeOut]
+    created_at: Timestamp
+
+
 class PresenceOut(ApiModel):
     id: int
     tag: str
@@ -242,6 +317,19 @@ def message_out(view: e.MessageView) -> MessageOut:
                        ranges=[RangeOut.model_validate(r) for r in mention.ranges])
             for mention in view.mentions
         ],
+    )
+
+
+def pin_list_item_out(pin: e.Pin) -> PinListItemOut:
+    return PinListItemOut(message=PinnedSummaryOut.model_validate(pin.message), pinned_by=user_ref_out(pin.pinned_by),
+                          pinned_at=pin.pinned_at)
+
+
+def search_result_out(hit: e.SearchHit) -> SearchResultOut:
+    return SearchResultOut(
+        message_id=hit.message.id, channel=SearchChannelOut.model_validate(hit.channel),
+        author=user_ref_out(hit.message.author), content=hit.message.content,
+        highlights=[RangeOut.model_validate(r) for r in hit.highlights], created_at=hit.message.created_at,
     )
 
 

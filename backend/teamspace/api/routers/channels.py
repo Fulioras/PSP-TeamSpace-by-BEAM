@@ -78,7 +78,7 @@ def history(channel_id: ChannelId, user: CurrentUser, c: AppContainer,
 
 @api.post("/channels/{channelId}/messages", status_code=status.HTTP_201_CREATED, response_model=MessageOut)
 def send_message(channel_id: ChannelId, body: rq.MessageIn, user: CurrentUser, c: AppContainer) -> JSONResponse:
-    view, created = c.messages.send(user.id, channel_id, body.content, body.client_message_id)
+    view, created = c.messages.send(user.id, channel_id, body.content, body.client_message_id, body.parent_id)
     return JSONResponse(
         to_jsonable(message_out(view)),
         status_code=status.HTTP_201_CREATED if created else status.HTTP_200_OK,

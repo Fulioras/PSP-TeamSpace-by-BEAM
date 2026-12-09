@@ -10,8 +10,12 @@ export const keys = {
   managedChannels: (teamId: number) => ["channels", teamId, "managed"] as const,
   invites: (teamId: number) => ["invites", teamId] as const,
   tasks: (teamId: number) => ["tasks", teamId] as const,
+  unread: (teamId: number) => ["unread", teamId] as const,
+  notifications: (teamId: number) => ["notifications", teamId] as const,
   messages: (channelId: number, around?: number) => ["messages", channelId, around ?? null] as const,
+  pins: (channelId: number) => ["pins", channelId] as const,
   channelMembers: (channelId: number) => ["channel-members", channelId] as const,
+  calendar: (from: string, to: string) => ["calendar", from, to] as const,
 };
 
 export type MessagePage = { items: Message[]; prevCursor: string | null; nextCursor: string | null };
@@ -49,6 +53,20 @@ export function useChannels(teamId: number) {
   });
 }
 
+export function useUnread(teamId: number) {
+  return useQuery({
+    queryKey: keys.unread(teamId),
+    queryFn: () => unwrap(api.GET("/teams/{teamId}/unread", { params: { path: { teamId } } })).then((r) => r.channels ?? []),
+  });
+}
+
+export function useNotifications(teamId: number) {
+  return useQuery({
+    queryKey: keys.notifications(teamId),
+    queryFn: () => unwrap(api.GET("/teams/{teamId}/notifications", { params: { path: { teamId }, query: { limit: 30 } } })),
+  });
+}
+
 export function useTasks(teamId: number) {
   return useQuery({
     queryKey: keys.tasks(teamId),
@@ -62,6 +80,13 @@ export function useTasks(teamId: number) {
       } while (cursor);
       return tasks;
     },
+  });
+}
+
+export function usePins(channelId: number) {
+  return useQuery({
+    queryKey: keys.pins(channelId),
+    queryFn: () => unwrap(api.GET("/channels/{channelId}/pins", { params: { path: { channelId }, query: { limit: 50 } } })),
   });
 }
 

@@ -97,3 +97,77 @@ def test_history_cursors_and_around(api, chat):
     assert mixed.status_code == 400
     other = api.call("GET", f"/channels/{general}/messages", owner, params={"around": ids[0]})
     assert other.json()["error"]["code"] == "MESSAGE_NOT_FOUND"
+
+
+def test_mentions_replies_and_notification_priority(api, chat):
+    owner, member, other, general, tid = chat["owner"], chat["member"], chat["other"], chat["general"], chat["team"]["id"]
+    original = send(api, member, general, "Please review").json()
+    reply = send(api, other, general, "@lina sure 👍 @nobody", parentId=original["id"]).json()
+    assert reply["parent"]["preview"] == "Please review"
+    assert reply["mentions"][0]["tag"] == "lina" and reply["mentions"][0]["ranges"] == [{"start": 0, "length": 5}]
+    items = api.call("GET", f"/teams/{tid}/notifications", member).json()
+    assert [n["type"] for n in items["items"]] == ["MENTION"] and items["unreadCount"] == 1
+
+    plain = send(api, member, general, "@channel from member").json()
+    assert plain["mentions"] == []
+    loud = send(api, owner, general, "@channel standup").json()
+    assert loud["mentions"][0]["type"] == "CHANNEL"
+    kinds = {n["type"] for n in api.call("GET", f"/teams/{tid}/notifications", other).json()["items"]}
+    assert "CHANNEL_MENTION" in kinds
+
+    note = api.call("GET", f"/teams/{tid}/notifications", member).json()["items"][0]
+    read = api.call("PATCH", f"/notifications/{note['id']}", member, json={"isRead": True}).json()
+    assert read["isRead"] and read["readAt"]
+    assert api.call("PATCH", f"/notifications/{note['id']}", other, json={"isRead": True}).status_code == 404
+    assert api.call("POST", f"/teams/{tid}/notifications/read-all", member).json()["updatedCount"] >= 1
+
+    suggestions = api.call("GET", f"/channels/{general}/mention-suggestions", owner, params={"q": "lin"}).json()
+    assert [s["tag"] for s in suggestions["items"]] == ["lina"] and suggestions["canMentionChannel"] is True
+    deleted = api.call("DELETE", f"/messages/{original['id']}", member)
+    assert deleted.status_code == 200
+    assert send(api, other, general, "late", parentId=original["id"]).json()["error"]["code"] == "PARENT_MESSAGE_DELETED"
+
+
+def test_reactions_and_pins(api, chat):
+    owner, member, other, general = chat["owner"], chat["member"], chat["other"], chat["general"]
+    message = send(api, member, general, "react to me").json()
+    added = api.call("POST", f"/messages/{message['id']}/reactions", other, json={"emoji": "❤"})
+    assert added.status_code == 201 and added.json()["reactions"] == [{"emoji": "❤️", "count": 1, "reactedByMe": True}]
+    assert api.call("POST", f"/messages/{message['id']}/reactions", other, json={"emoji": "❤️"}).json()["error"]["code"] == "ALREADY_REACTED"
+    api.call("POST", f"/messages/{message['id']}/reactions", member, json={"emoji": "❤️"})
+    users = api.call("GET", f"/messages/{message['id']}/reactions/%E2%9D%A4%EF%B8%8F/users", member).json()["items"]
+    assert [u["tag"] for u in users] == ["ema", "lina"]
+    removed = api.call("DELETE", f"/messages/{message['id']}/reactions/%E2%9D%A4", other).json()
+    assert removed["reactions"] == [{"emoji": "❤️", "count": 1, "reactedByMe": False}]
+    assert api.call("POST", f"/messages/{message['id']}/reactions", other, json={"emoji": "nope"}).status_code == 400
+
+    assert api.call("POST", f"/channels/{general}/pins", member, json={"messageId": message["id"]}).status_code == 403
+    pin = api.call("POST", f"/channels/{general}/pins", owner, json={"messageId": message["id"]})
+    assert pin.status_code == 201 and pin.json()["pinnedBy"]["tag"] == "pijus"
+    assert api.call("POST", f"/channels/{general}/pins", owner, json={"messageId": message["id"]}).json()["error"]["code"] == "ALREADY_PINNED"
+    pins = api.call("GET", f"/channels/{general}/pins", member).json()
+    assert pins["pinnedCount"] == 1 and pins["items"][0]["message"]["preview"] == "react to me"
+    assert api.call("GET", f"/messages/{message['id']}", member).json()["isPinned"] is True
+    api.call("DELETE", f"/messages/{message['id']}", member)
+    assert api.call("GET", f"/channels/{general}/pins", member).json()["pinnedCount"] == 0
+    assert api.call("DELETE", f"/channels/{general}/pins/{message['id']}", owner).json()["error"]["code"] == "PIN_NOT_FOUND"
+
+
+def test_unread_read_state_and_search(api, chat):
+    owner, member, general, tid = chat["owner"], chat["member"], chat["general"], chat["team"]["id"]
+    before = {c["channelId"]: c for c in api.call("GET", f"/teams/{tid}/unread", member).json()["channels"]}
+    first = send(api, owner, general, "Finish 100% of the sections").json()
+    send(api, owner, general, "and the_data model")
+    send(api, member, general, "my own message")
+    unread = {c["channelId"]: c for c in api.call("GET", f"/teams/{tid}/unread", member).json()["channels"]}
+    assert unread[general]["unreadCount"] == before[general]["unreadCount"] + 2
+    moved = api.call("PATCH", f"/channels/{general}/read-state", member, json={"lastReadMessageId": first["id"]}).json()
+    assert moved["unreadCount"] == 1
+    back = api.call("PATCH", f"/channels/{general}/read-state", member, json={"lastReadMessageId": 1}).json()
+    assert back["lastReadMessageId"] == first["id"]
+
+    hits = api.call("GET", f"/teams/{tid}/messages/search", member, params={"q": "100%"}).json()["items"]
+    assert len(hits) == 1 and hits[0]["highlights"] == [{"start": 7, "length": 4}]
+    assert api.call("GET", f"/teams/{tid}/messages/search", member, params={"q": "e_d"}).json()["items"][0]["content"] == "and the_data model"
+    assert api.call("GET", f"/teams/{tid}/messages/search", member, params={"q": "joined"}).json()["items"] == []
+    assert api.call("GET", f"/teams/{tid}/messages/search", member, params={"q": "a"}).status_code == 400

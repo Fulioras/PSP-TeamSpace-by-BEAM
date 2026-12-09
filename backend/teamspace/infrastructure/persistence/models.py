@@ -1,3 +1,4 @@
+from django.contrib.postgres.indexes import GinIndex
 from django.db import models
 from django.db.models import F, Q, UniqueConstraint
 from django.db.models.functions import Lower
@@ -151,6 +152,12 @@ class Message(models.Model):
         db_table = "messages"
         indexes = [
             models.Index(fields=["channel", "created_at", "id"]),
+            models.Index(
+                F("channel"), F("pinned_at").desc(), F("id").desc(),
+                condition=Q(pinned_at__isnull=False), name="messages_pins",
+            ),
+            models.Index(fields=["parent"], condition=Q(parent__isnull=False), name="messages_parent"),
+            GinIndex(fields=["content"], opclasses=["gin_trgm_ops"], name="messages_content_trgm"),
         ]
         constraints = [
             UniqueConstraint(
@@ -171,3 +178,51 @@ class ReadState(models.Model):
     class Meta:
         db_table = "read_states"
         constraints = [UniqueConstraint(fields=["user", "channel"], name="read_states_uniq")]
+
+
+class Reaction(models.Model):
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="+")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    emoji = models.CharField(max_length=32)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "reactions"
+        constraints = [UniqueConstraint(fields=["message", "user", "emoji"], name="reactions_uniq")]
+
+
+class Mention(models.Model):
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="+")
+    type = models.CharField(max_length=8)
+    mentioned_user = models.ForeignKey(User, on_delete=models.CASCADE, null=True, related_name="+")
+    ranges = models.JSONField(default=list)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "mentions"
+        constraints = [
+            UniqueConstraint(fields=["message", "mentioned_user"], name="mentions_user_uniq"),
+            UniqueConstraint(fields=["message"], condition=Q(type="CHANNEL"), name="mentions_one_channel"),
+        ]
+
+
+class Notification(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="+")
+    type = models.CharField(max_length=24)
+    actor = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="+")
+    channel = models.ForeignKey(Channel, on_delete=models.CASCADE, null=True, related_name="+")
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, null=True, related_name="+")
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, null=True, related_name="+")
+    task_status = models.CharField(max_length=16, null=True)
+    is_read = models.BooleanField(default=False)
+    read_at = models.DateTimeField(null=True)
+    created_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "notifications"
+        indexes = [
+            models.Index(F("user"), F("team"), F("created_at").desc(), F("id").desc(), name="notifications_list"),
+            models.Index(fields=["user", "team"], condition=Q(is_read=False), name="notifications_unread"),
+        ]
+        constraints = [UniqueConstraint(fields=["user", "message"], name="notifications_user_message_uniq")]

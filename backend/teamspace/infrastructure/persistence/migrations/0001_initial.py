@@ -1,5 +1,7 @@
+import django.contrib.postgres.indexes
 import django.db.models.deletion
 import django.db.models.functions.text
+from django.contrib.postgres.operations import TrigramExtension
 from django.db import migrations, models
 
 
@@ -10,6 +12,7 @@ class Migration(migrations.Migration):
     dependencies = []
 
     operations = [
+        TrigramExtension(),
         migrations.CreateModel(
             name="Channel",
             fields=[
@@ -271,6 +274,115 @@ class Migration(migrations.Migration):
                 "db_table": "read_states",
             },
         ),
+        migrations.CreateModel(
+            name="Reaction",
+            fields=[
+                (
+                    "id",
+                    models.AutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("emoji", models.CharField(max_length=32)),
+                ("created_at", models.DateTimeField()),
+                (
+                    "message",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.message",
+                    ),
+                ),
+                (
+                    "user",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.user",
+                    ),
+                ),
+            ],
+            options={
+                "db_table": "reactions",
+            },
+        ),
+        migrations.CreateModel(
+            name="Notification",
+            fields=[
+                (
+                    "id",
+                    models.AutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("type", models.CharField(max_length=24)),
+                ("task_status", models.CharField(max_length=16, null=True)),
+                ("is_read", models.BooleanField(default=False)),
+                ("read_at", models.DateTimeField(null=True)),
+                ("created_at", models.DateTimeField()),
+                (
+                    "channel",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.channel",
+                    ),
+                ),
+                (
+                    "message",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.message",
+                    ),
+                ),
+                (
+                    "task",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.task",
+                    ),
+                ),
+                (
+                    "team",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.team",
+                    ),
+                ),
+                (
+                    "actor",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="persistence.user",
+                    ),
+                ),
+                (
+                    "user",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.user",
+                    ),
+                ),
+            ],
+            options={
+                "db_table": "notifications",
+            },
+        ),
         migrations.AddField(
             model_name="message",
             name="author",
@@ -290,6 +402,43 @@ class Migration(migrations.Migration):
                 related_name="+",
                 to="persistence.user",
             ),
+        ),
+        migrations.CreateModel(
+            name="Mention",
+            fields=[
+                (
+                    "id",
+                    models.AutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("type", models.CharField(max_length=8)),
+                ("ranges", models.JSONField(default=list)),
+                ("created_at", models.DateTimeField()),
+                (
+                    "message",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.message",
+                    ),
+                ),
+                (
+                    "mentioned_user",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.user",
+                    ),
+                ),
+            ],
+            options={
+                "db_table": "mentions",
+            },
         ),
         migrations.CreateModel(
             name="Invite",
@@ -466,11 +615,67 @@ class Migration(migrations.Migration):
                 fields=("user", "channel"), name="read_states_uniq"
             ),
         ),
+        migrations.AddConstraint(
+            model_name="reaction",
+            constraint=models.UniqueConstraint(
+                fields=("message", "user", "emoji"), name="reactions_uniq"
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="notification",
+            index=models.Index(
+                models.F("user"),
+                models.F("team"),
+                models.OrderBy(models.F("created_at"), descending=True),
+                models.OrderBy(models.F("id"), descending=True),
+                name="notifications_list",
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="notification",
+            index=models.Index(
+                condition=models.Q(("is_read", False)),
+                fields=["user", "team"],
+                name="notifications_unread",
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="notification",
+            constraint=models.UniqueConstraint(
+                fields=("user", "message"), name="notifications_user_message_uniq"
+            ),
+        ),
         migrations.AddIndex(
             model_name="message",
             index=models.Index(
                 fields=["channel", "created_at", "id"],
                 name="messages_channel_19cd73_idx",
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="message",
+            index=models.Index(
+                models.F("channel"),
+                models.OrderBy(models.F("pinned_at"), descending=True),
+                models.OrderBy(models.F("id"), descending=True),
+                condition=models.Q(("pinned_at__isnull", False)),
+                name="messages_pins",
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="message",
+            index=models.Index(
+                condition=models.Q(("parent__isnull", False)),
+                fields=["parent"],
+                name="messages_parent",
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="message",
+            index=django.contrib.postgres.indexes.GinIndex(
+                fields=["content"],
+                name="messages_content_trgm",
+                opclasses=["gin_trgm_ops"],
             ),
         ),
         migrations.AddConstraint(
@@ -479,6 +684,20 @@ class Migration(migrations.Migration):
                 condition=models.Q(("client_message_id__isnull", False)),
                 fields=("author", "client_message_id"),
                 name="messages_client_id_uniq",
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="mention",
+            constraint=models.UniqueConstraint(
+                fields=("message", "mentioned_user"), name="mentions_user_uniq"
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="mention",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("type", "CHANNEL")),
+                fields=("message",),
+                name="mentions_one_channel",
             ),
         ),
         migrations.AddIndex(

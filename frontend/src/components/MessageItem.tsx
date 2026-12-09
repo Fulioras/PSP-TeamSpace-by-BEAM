@@ -1,14 +1,20 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, errorMessage, unwrap, type Me, type Message } from "../api/client";
-import type { MessagePages } from "../hooks/queries";
+import { keys, type MessagePages } from "../hooks/queries";
 import { formatDateTime } from "../lib/format";
+import Highlighted from "./Highlighted";
 import { Avatar } from "./ui";
+
+const QUICK_EMOJI = ["👍", "❤️", "😂", "🎉", "😮", "👀"];
 
 type Props = {
   message: Message;
   me: Me;
   isManager: boolean;
+  highlighted: boolean;
+  onReply: (message: Message) => void;
+  onOpenOriginal: (messageId: number) => void;
 };
 
 function replaceInCache(pages: MessagePages | undefined, message: Message): MessagePages | undefined {
@@ -16,10 +22,11 @@ function replaceInCache(pages: MessagePages | undefined, message: Message): Mess
   return { ...pages, pages: pages.pages.map((p) => ({ ...p, items: p.items.map((m) => (m.id === message.id ? message : m)) })) };
 }
 
-export default function MessageItem({ message, me, isManager }: Props) {
+export default function MessageItem({ message, me, isManager, highlighted, onReply, onOpenOriginal }: Props) {
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.content ?? "");
+  const [picker, setPicker] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const messageId = message.id!;
   const channelId = message.channelId!;
@@ -43,23 +50,47 @@ export default function MessageItem({ message, me, isManager }: Props) {
     onSuccess: store,
     onError: fail,
   });
+  const react = useMutation({
+    mutationFn: async ({ emoji, mine }: { emoji: string; mine: boolean }) =>
+      mine
+        ? unwrap(api.DELETE("/messages/{messageId}/reactions/{emoji}", { params: { path: { messageId, emoji } } }))
+        : unwrap(api.POST("/messages/{messageId}/reactions", { params: { path: { messageId } }, body: { emoji } })),
+    onSuccess: (result) => store({ ...message, reactions: result.reactions ?? [] }),
+    onError: fail,
+  });
+  const pin = useMutation({
+    mutationFn: () =>
+      message.isPinned
+        ? unwrap(api.DELETE("/channels/{channelId}/pins/{messageId}", { params: { path: { channelId, messageId } } }))
+        : unwrap(api.POST("/channels/{channelId}/pins", { params: { path: { channelId } }, body: { messageId } })),
+    onSuccess: () => {
+      store({ ...message, isPinned: !message.isPinned });
+      client.invalidateQueries({ queryKey: keys.pins(channelId) });
+    },
+    onError: fail,
+  });
 
   if (isSystem) {
     return (
-      <div id={`message-${messageId}`} className="flex items-center gap-2 px-4 py-1 text-sm text-slate-500">
+      <div id={`message-${messageId}`} className={`group flex items-center gap-2 px-4 py-1 text-sm text-slate-500 ${highlighted ? "bg-yellow-100" : ""}`}>
         <span className="italic">{message.content}</span>
         <span className="text-xs text-slate-400">{formatDateTime(message.createdAt!, me)}</span>
+        <button className="ml-auto hidden text-xs text-indigo-600 group-hover:inline" onClick={() => onReply(message)}>
+          Reply
+        </button>
       </div>
     );
   }
 
+  const mentionRanges = (message.mentions ?? []).flatMap((m) => m.ranges ?? []);
+  const mentionsMe = (message.mentions ?? []).some((m) => m.type === "CHANNEL" || m.userId === me.id);
   const canDelete = !message.isDeleted && (isMine || isManager);
   const canEdit = !message.isDeleted && isMine && (message.editCount ?? 0) < 5;
 
   return (
     <div
       id={`message-${messageId}`}
-      className="group relative flex gap-3 px-4 py-2 hover:bg-slate-50"
+      className={`group relative flex gap-3 px-4 py-2 hover:bg-slate-50 ${highlighted ? "bg-yellow-100" : ""} ${mentionsMe ? "border-l-4 border-amber-400" : ""}`}
     >
       <Avatar name={message.author?.displayName ?? "?"} />
       <div className="min-w-0 flex-1">
@@ -68,7 +99,16 @@ export default function MessageItem({ message, me, isManager }: Props) {
           <span className="text-xs text-slate-400">@{message.author?.tag}</span>
           <span className="text-xs text-slate-400">{formatDateTime(message.createdAt!, me)}</span>
           {message.editedAt && <span className="text-xs text-slate-400">(edited)</span>}
+          {message.isPinned && <span className="text-xs text-amber-600">📌 pinned</span>}
         </div>
+        {message.parent && (
+          <button
+            className="mb-1 block max-w-full truncate border-l-2 border-slate-300 pl-2 text-left text-xs text-slate-500 hover:text-slate-700"
+            onClick={() => onOpenOriginal(message.parent!.id!)}
+          >
+            {message.parent.isDeleted ? "Message deleted" : `${message.parent.author?.displayName ?? "System"}: ${message.parent.preview}`}
+          </button>
+        )}
         {message.isDeleted ? (
           <p className="text-sm italic text-slate-400">Message deleted</p>
         ) : editing ? (
@@ -86,16 +126,40 @@ export default function MessageItem({ message, me, isManager }: Props) {
           </div>
         ) : (
           <p className="whitespace-pre-wrap break-words text-sm">
-            {message.content}
+            <Highlighted text={message.content ?? ""} ranges={mentionRanges} className="bg-indigo-100 text-indigo-800" />
           </p>
+        )}
+        {!message.isDeleted && (message.reactions ?? []).length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {message.reactions!.map((r) => (
+              <button
+                key={r.emoji}
+                className={`rounded-full border px-2 text-sm ${r.reactedByMe ? "border-indigo-400 bg-indigo-50" : "border-slate-200 bg-white"}`}
+                onClick={() => react.mutate({ emoji: r.emoji!, mine: !!r.reactedByMe })}
+              >
+                {r.emoji} {r.count}
+              </button>
+            ))}
+          </div>
         )}
         {error && <p className="text-xs text-red-600">{error}</p>}
       </div>
       {!message.isDeleted && !editing && (
         <div className="absolute -top-3 right-4 hidden gap-1 rounded-md border border-slate-200 bg-white p-0.5 shadow-sm group-hover:flex">
+          <button className="btn-ghost px-2 py-0.5" onClick={() => onReply(message)} title="Reply">
+            ↩
+          </button>
+          <button className="btn-ghost px-2 py-0.5" onClick={() => setPicker(!picker)} title="React">
+            🙂
+          </button>
           {canEdit && (
             <button className="btn-ghost px-2 py-0.5" onClick={() => { setDraft(message.content ?? ""); setEditing(true); }} title="Edit">
               ✏️
+            </button>
+          )}
+          {isManager && (
+            <button className="btn-ghost px-2 py-0.5" onClick={() => pin.mutate()} title={message.isPinned ? "Unpin" : "Pin"}>
+              📌
             </button>
           )}
           {canDelete && (
@@ -103,6 +167,18 @@ export default function MessageItem({ message, me, isManager }: Props) {
               🗑
             </button>
           )}
+        </div>
+      )}
+      {picker && (
+        <div className="absolute right-4 top-5 z-10 flex gap-1 rounded-md border border-slate-200 bg-white p-1 shadow">
+          {QUICK_EMOJI.map((emoji) => {
+            const mine = !!message.reactions?.find((r) => r.emoji === emoji)?.reactedByMe;
+            return (
+              <button key={emoji} className="rounded px-1 text-lg hover:bg-slate-100" onClick={() => { react.mutate({ emoji, mine }); setPicker(false); }}>
+                {emoji}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

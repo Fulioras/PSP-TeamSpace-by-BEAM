@@ -4,27 +4,30 @@ from datetime import date, datetime
 from typing import Any
 
 from ..domain import errors
-from ..domain.entities import Membership, Page, Task, UserRef
-from ..domain.enums import TaskChange, TaskStatus
+from ..domain.entities import Membership, NewNotification, Page, Task, UserRef
+from ..domain.enums import NotificationType, TaskChange, TaskStatus
 from ..domain.groups import team_group
 from ..domain.ports import Clock, EventPublisher, TaskRepository, TeamRepository, UnitOfWork, UserRepository
 from ..domain.rules.cursor import decode_cursor, encode_cursor
 from ..domain.rules.tasks import STATUS_LABELS, TRANSITIONS, can_assign_to, can_manage_task
+from .notifications import NotificationService
 from .permissions import PermissionService
 from .system_messages import SystemMessageService
 
+CALENDAR_MAX_DAYS = 62
 EDITABLE_FIELDS = ("title", "description", "due_date")
 
 
 class TaskService:
     def __init__(self, tasks: TaskRepository, teams: TeamRepository, users: UserRepository,
-                 permissions: PermissionService, system: SystemMessageService, events: EventPublisher,
-                 uow: UnitOfWork, clock: Clock) -> None:
+                 permissions: PermissionService, system: SystemMessageService, notifications: NotificationService,
+                 events: EventPublisher, uow: UnitOfWork, clock: Clock) -> None:
         self._tasks = tasks
         self._teams = teams
         self._users = users
         self._permissions = permissions
         self._system = system
+        self._notifications = notifications
         self._events = events
         self._uow = uow
         self._clock = clock
@@ -60,6 +63,7 @@ class TaskService:
             self._system.post(team_id, f"@{actor.tag} created the task “{title}”")
             if assignee:
                 self._system.post(team_id, f"@{actor.tag} assigned the task “{title}” to “@{assignee.tag}”")
+                self._notify(task, NotificationType.TASK_ASSIGNED, user_id, [assignee.id])
             return task
 
     def edit(self, user_id: int, task_id: int, changes: dict[str, Any]) -> Task:
@@ -106,6 +110,7 @@ class TaskService:
             previous, task.assignee = task.assignee, assignee
             text = f"@{actor.tag} assigned the task “{task.title}” to “@{assignee.tag}”"
             task = self._assigned(task, previous, user_id, text)
+            self._notify(task, NotificationType.TASK_ASSIGNED, user_id, [assignee.id])
             return task
 
     def take(self, user_id: int, task_id: int) -> Task:
@@ -122,7 +127,7 @@ class TaskService:
     def change_status(self, user_id: int, task_id: int, status: TaskStatus, comment: str | None) -> Task:
         with self._uow.atomic():
             task, membership = self._locked(user_id, task_id)
-            previous_status = task.status
+            previous_status, previous_assignee = task.status, task.assignee
             actor = self._users.get(user_id).ref
             if status is TaskStatus.OPEN:
                 text = self._reopen(task, membership, user_id)
@@ -135,7 +140,14 @@ class TaskService:
                 "previousStatus": previous_status,
             })
             self._system.post(task.team_id, text)
+            recipients = [task.created_by.id] + ([previous_assignee.id] if previous_assignee else [])
+            self._notify(task, NotificationType.TASK_STATUS_CHANGED, user_id, recipients)
             return task
+
+    def my_tasks(self, user_id: int, start: date, end: date) -> list[Task]:
+        if end < start or (end - start).days > CALENDAR_MAX_DAYS:
+            raise errors.ValidationFailed("to", f"The range must be 0-{CALENDAR_MAX_DAYS} days.")
+        return self._tasks.due_for(user_id, self._teams.team_ids_for_user(user_id), start, end)
 
     def _reopen(self, task: Task, membership: Membership, user_id: int) -> str:
         if task.status in (TaskStatus.OPEN, TaskStatus.DONE):
@@ -194,3 +206,12 @@ class TaskService:
     def _ensure_not_done(task: Task) -> None:
         if task.status is TaskStatus.DONE:
             raise errors.TaskAlreadyDone()
+
+    def _notify(self, task: Task, kind: NotificationType, actor_id: int, recipients: list[int]) -> None:
+        now = self._clock.now()
+        targets = dict.fromkeys(r for r in recipients if r != actor_id and self._teams.membership(task.team_id, r))
+        self._notifications.notify([
+            NewNotification(user_id=r, team_id=task.team_id, type=kind, actor_id=actor_id, created_at=now,
+                            task_id=task.id, task_status=task.status if kind is NotificationType.TASK_STATUS_CHANGED else None)
+            for r in targets
+        ])

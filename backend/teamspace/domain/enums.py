@@ -33,6 +33,14 @@ class MentionType(StrEnum):
     CHANNEL = "CHANNEL"
 
 
+class NotificationType(StrEnum):
+    MENTION = "MENTION"
+    CHANNEL_MENTION = "CHANNEL_MENTION"
+    REPLY = "REPLY"
+    TASK_ASSIGNED = "TASK_ASSIGNED"
+    TASK_STATUS_CHANGED = "TASK_STATUS_CHANGED"
+
+
 class Availability(StrEnum):
     AVAILABLE = "AVAILABLE"
     BUSY = "BUSY"

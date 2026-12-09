@@ -41,6 +41,10 @@ def test_full_workflow_with_review(api, board):
     assert api.call("PATCH", f"/tasks/{task['id']}", owner, json={"title": "x"}).json()["error"]["code"] == "TASK_ALREADY_DONE"
     assert api.call("PATCH", f"/tasks/{task['id']}/assignee", owner, json={"assigneeId": None}).status_code == 409
 
+    notifications = api.call("GET", f"/teams/{team['id']}/notifications", member).json()
+    kinds = {n["type"] for n in notifications["items"]}
+    assert kinds == {"TASK_ASSIGNED", "TASK_STATUS_CHANGED"}
+
 
 def test_transition_table_rejects_skips(api, board):
     owner, team = board["owner"], board["team"]
@@ -89,3 +93,6 @@ def test_list_pagination_and_calendar(api, board):
     second = api.call("GET", f"/teams/{team['id']}/tasks", owner, params={"limit": 3, "cursor": first["nextCursor"]}).json()
     assert len(second["items"]) == 2 and second["nextCursor"] is None
     assert api.call("GET", f"/teams/{team['id']}/tasks", owner, params={"cursor": "garbage"}).json()["error"]["code"] == "INVALID_CURSOR"
+    calendar = api.call("GET", "/users/me/tasks", member, params={"from": "2026-12-02", "to": "2026-12-04"}).json()
+    assert [t["dueDate"] for t in calendar["items"]] == ["2026-12-02", "2026-12-03", "2026-12-04"]
+    assert api.call("GET", "/users/me/tasks", member, params={"from": "2026-01-01", "to": "2026-12-31"}).status_code == 400

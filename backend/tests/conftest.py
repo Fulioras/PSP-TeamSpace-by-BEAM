@@ -43,7 +43,7 @@ def container() -> Container:
 
 @pytest.fixture
 def client(container: Container) -> Iterator[TestClient]:
-    with TestClient(create_app(container), base_url="http://testserver/api/v1") as test_client:
+    with TestClient(create_app(container, background_jobs=False), base_url="http://testserver/api/v1") as test_client:
         yield test_client
 
 

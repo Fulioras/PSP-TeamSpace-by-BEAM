@@ -8,6 +8,7 @@ from ..domain.ports import (
     Clock,
     EventPublisher,
     MessageRepository,
+    NotificationRepository,
     ReadStateRepository,
     TaskRepository,
     TeamRepository,
@@ -16,11 +17,13 @@ from ..domain.ports import (
 
 class TeamAccessService:
     def __init__(self, teams: TeamRepository, channels: ChannelRepository, messages: MessageRepository,
-                 read_states: ReadStateRepository, tasks: TaskRepository, events: EventPublisher, clock: Clock) -> None:
+                 read_states: ReadStateRepository, notifications: NotificationRepository, tasks: TaskRepository,
+                 events: EventPublisher, clock: Clock) -> None:
         self._teams = teams
         self._channels = channels
         self._messages = messages
         self._read_states = read_states
+        self._notifications = notifications
         self._tasks = tasks
         self._events = events
         self._clock = clock
@@ -37,6 +40,7 @@ class TeamAccessService:
         self._events.leave(user_id, [team_group(team_id), *map(channel_group, channel_ids)])
         self._channels.remove_user_from_team_channels(team_id, user_id)
         self._read_states.delete(user_id, channel_ids)
+        self._notifications.delete_for_member(user_id, team_id)
         released = self._release_tasks(team_id, user_id)
         self._teams.remove_member(team_id, user_id)
         return released

@@ -15,6 +15,9 @@ CONVERTERS: dict[type, Callable[[Any], BaseModel]] = {
     e.Task: s.TaskOut.model_validate,
     e.Channel: s.ChannelOut.model_validate,
     e.UserRef: s.UserRefOut.model_validate,
+    e.Pin: s.pin_list_item_out,
+    e.PinnedSummary: s.PinnedSummaryOut.model_validate,
+    e.NotificationItem: s.NotificationOut.model_validate,
     e.Member: s.member_out,
 }
 

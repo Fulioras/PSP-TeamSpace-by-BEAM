@@ -101,7 +101,24 @@ class ChannelRenameIn(ApiModel):
 class MessageIn(ApiModel):
     content: Annotated[str, Field(min_length=1, max_length=4000)]
     client_message_id: Annotated[str, Field(min_length=1, max_length=64)]
+    parent_id: int | None = None
 
 
 class MessageEditIn(ApiModel):
     content: Annotated[str, Field(min_length=1, max_length=4000)]
+
+
+class EmojiIn(ApiModel):
+    emoji: Annotated[str, Field(max_length=32)]
+
+
+class PinIn(ApiModel):
+    message_id: Annotated[int, Field(gt=0)]
+
+
+class NotificationReadIn(ApiModel):
+    is_read: bool
+
+
+class ReadStateIn(ApiModel):
+    last_read_message_id: Annotated[int, Field(gt=0)]

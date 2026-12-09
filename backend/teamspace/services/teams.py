@@ -26,6 +26,7 @@ from .system_messages import SystemMessageService
 
 GENERAL_CHANNEL = "general"
 INVITE_TTL = timedelta(days=7)
+INVITE_RETENTION = timedelta(days=7)
 OWNER_INACTIVE_AFTER = timedelta(days=30)
 FAILED_JOIN_LIMIT = (10, 600)
 
@@ -256,3 +257,6 @@ class InviteService:
                            "status": status, "joinedAt": now},
             })
             return self._teams.summary(invite.team_id, user_id)
+
+    def delete_stale(self) -> int:
+        return self._invites.delete_stale(self._clock.now() - INVITE_RETENTION)

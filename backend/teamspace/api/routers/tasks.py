@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 
 from fastapi import Query, Response, status
@@ -61,3 +62,9 @@ def take_task(task_id: TaskId, user: CurrentUser, c: AppContainer) -> TaskOut:
 @api.post("/tasks/{taskId}/status", response_model=TaskOut)
 def change_status(task_id: TaskId, body: rq.StatusIn, user: CurrentUser, c: AppContainer) -> TaskOut:
     return TaskOut.model_validate(c.tasks.change_status(user.id, task_id, body.status, body.comment))
+
+
+@api.get("/users/me/tasks")
+def my_tasks(start: Annotated[date, Query(alias="from")], end: Annotated[date, Query(alias="to")],
+             user: CurrentUser, c: AppContainer) -> dict[str, list[TaskOut]]:
+    return {"items": [TaskOut.model_validate(t) for t in c.tasks.my_tasks(user.id, start, end)]}

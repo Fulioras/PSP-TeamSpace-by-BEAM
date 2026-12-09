@@ -2,8 +2,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Navigate, NavLink, Outlet } from "react-router-dom";
 import { api, unwrap, type Channel } from "../api/client";
+import NotificationBell from "../components/NotificationBell";
+import SearchBox from "../components/SearchBox";
 import { ErrorText, Field, Modal } from "../components/ui";
-import { keys, useChannels, useMembers, usePresence, useTeam } from "../hooks/queries";
+import { badge } from "../lib/format";
+import { keys, useChannels, useMembers, usePresence, useTeam, useUnread } from "../hooks/queries";
 import { useNumberParam, useTeamContext, type TeamContext } from "../hooks/team";
 
 function CreateChannel({ teamId, onClose }: { teamId: number; onClose: () => void }) {
@@ -59,18 +62,19 @@ function CreateChannel({ teamId, onClose }: { teamId: number; onClose: () => voi
   );
 }
 
-function ChannelLink({ teamId, channel }: { teamId: number; channel: Channel }) {
+function ChannelLink({ teamId, channel, unread }: { teamId: number; channel: Channel; unread: number }) {
   return (
     <NavLink
       to={`/teams/${teamId}/channels/${channel.id}`}
       className={({ isActive }) =>
-        `flex items-center justify-between rounded px-2 py-1 text-sm ${isActive ? "bg-indigo-600 text-white" : "text-slate-200 hover:bg-slate-700"}`
+        `flex items-center justify-between rounded px-2 py-1 text-sm ${isActive ? "bg-indigo-600 text-white" : "text-slate-200 hover:bg-slate-700"} ${unread ? "font-semibold" : ""}`
       }
     >
       <span className="truncate">
         {channel.type === "PRIVATE" ? "🔒 " : "# "}
         {channel.name}
       </span>
+      {unread > 0 && <span className="rounded-full bg-red-500 px-1.5 text-xs text-white">{badge(unread, 99)}</span>}
     </NavLink>
   );
 }
@@ -79,6 +83,7 @@ export default function TeamLayout() {
   const teamId = useNumberParam("teamId");
   const { data: team, error } = useTeam(teamId);
   const { data: channels = [] } = useChannels(teamId);
+  const { data: unread = [] } = useUnread(teamId);
   const { data: members = [] } = useMembers(teamId);
   const { data: presence = [] } = usePresence(teamId);
   const [creating, setCreating] = useState(false);
@@ -88,6 +93,7 @@ export default function TeamLayout() {
 
   const isManager = team.myRole === "OWNER" || team.myRole === "ADMIN";
   const context: TeamContext = { team, isManager, isOwner: team.myRole === "OWNER" };
+  const unreadById = new Map(unread.map((u) => [u.channelId, u.unreadCount ?? 0]));
   const online = new Map(presence.map((p) => [p.id, p.availability]));
 
   return (
@@ -95,6 +101,7 @@ export default function TeamLayout() {
       <aside className="flex w-64 shrink-0 flex-col gap-4 overflow-y-auto bg-slate-800 p-3 text-slate-100">
         <div className="flex items-center justify-between">
           <h2 className="truncate text-lg font-bold">{team.name}</h2>
+          <NotificationBell teamId={teamId} />
         </div>
         <nav className="flex flex-col gap-0.5 text-sm">
           <NavLink to={`/teams/${teamId}/tasks`} className={({ isActive }) => `rounded px-2 py-1 ${isActive ? "bg-indigo-600" : "hover:bg-slate-700"}`}>
@@ -122,7 +129,7 @@ export default function TeamLayout() {
           </div>
           <div className="flex flex-col gap-0.5">
             {channels.map((channel) => (
-              <ChannelLink key={channel.id} teamId={teamId} channel={channel} />
+              <ChannelLink key={channel.id} teamId={teamId} channel={channel} unread={unreadById.get(channel.id!) ?? 0} />
             ))}
           </div>
         </div>
@@ -138,6 +145,9 @@ export default function TeamLayout() {
         </div>
       </aside>
       <section className="flex min-w-0 flex-1 flex-col">
+        <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-2">
+          <SearchBox teamId={teamId} />
+        </div>
         <div className="min-h-0 flex-1">
           <Outlet context={context} />
         </div>

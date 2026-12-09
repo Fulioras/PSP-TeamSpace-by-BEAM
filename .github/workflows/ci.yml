@@ -36,6 +36,7 @@ jobs:
       - run: ruff check .
       - run: python manage.py makemigrations --check --dry-run
       - run: pytest -q
+      - run: python scripts/check_contract.py ../openapi.yaml
 
   frontend:
     runs-on: ubuntu-latest

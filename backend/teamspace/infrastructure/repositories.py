@@ -1,8 +1,9 @@
+from collections import defaultdict
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import date, datetime
 
-from django.db import transaction
-from django.db.models import Case, Count, IntegerField, Q, Value, When
+from django.db import IntegrityError, transaction
+from django.db.models import Case, Count, IntegerField, Min, Q, Value, When
 from django.db.models.functions import Lower
 
 from ..domain.entities import (
@@ -10,12 +11,22 @@ from ..domain.entities import (
     Invite,
     Member,
     Membership,
+    MentionView,
     Message,
     MessageView,
+    NewNotification,
+    NotificationItem,
+    ParentPreview,
+    Pin,
+    PinnedSummary,
+    ReactionSummary,
+    ReadState,
     StoredToken,
     Task,
     Team,
     TeamSummary,
+    TextRange,
+    UnreadChannel,
     User,
     UserRef,
 )
@@ -23,12 +34,15 @@ from ..domain.enums import (
     Availability,
     ChannelType,
     DateFormat,
+    MentionType,
     MessageType,
+    NotificationType,
     Role,
     TaskStatus,
     TimeFormat,
 )
 from ..domain.ports import SortKey
+from ..domain.rules.text import preview
 from .persistence import models as m
 
 ROLE_ORDER = Case(When(role="OWNER", then=Value(0)), When(role="ADMIN", then=Value(1)), default=Value(2),
@@ -128,6 +142,16 @@ class DjangoUserRepository:
 
     def refs(self, user_ids: Iterable[int]) -> dict[int, UserRef]:
         return {row.id: _ref(row) for row in m.User.objects.filter(pk__in=list(user_ids))}
+
+    def refs_by_tags(self, tags: Iterable[str]) -> dict[str, UserRef]:
+        return {row.tag: _ref(row) for row in m.User.objects.filter(tag__in=list(tags))}
+
+    def tag_prefix(self, user_ids: Iterable[int], prefix: str, limit: int) -> list[UserRef]:
+        rows = m.User.objects.filter(pk__in=list(user_ids), tag__startswith=prefix).order_by("tag")[:limit]
+        return [_ref(row) for row in rows]
+
+    def delete_unverified_created_before(self, moment: datetime) -> int:
+        return m.User.objects.filter(email_verified_at__isnull=True, created_at__lt=moment).delete()[0]
 
 
 class DjangoAuthTokenRepository:
@@ -259,6 +283,9 @@ class DjangoInviteRepository:
     def revoke(self, invite_id: int, moment: datetime) -> None:
         m.Invite.objects.filter(pk=invite_id).update(revoked_at=moment)
 
+    def delete_stale(self, before: datetime) -> int:
+        return m.Invite.objects.filter(Q(expires_at__lt=before) | Q(revoked_at__lt=before)).delete()[0]
+
 
 class DjangoTaskRepository:
     def _qs(self):
@@ -305,6 +332,10 @@ class DjangoTaskRepository:
     def unfinished_assigned_to(self, team_id: int, user_id: int) -> list[Task]:
         rows = self._qs().filter(team_id=team_id, assignee_id=user_id).exclude(status=TaskStatus.DONE)
         return [_task(row) for row in rows]
+
+    def due_for(self, user_id: int, team_ids: list[int], start: date, end: date) -> list[Task]:
+        rows = self._qs().filter(assignee_id=user_id, team_id__in=team_ids, due_date__range=(start, end))
+        return [_task(row) for row in rows.order_by("due_date", "id")]
 
 
 class DjangoChannelRepository:
@@ -433,7 +464,152 @@ class DjangoMessageRepository:
         return [_message(row) for row in rows.order_by("created_at", "id")[:limit]]
 
     def views(self, messages: list[Message], viewer_id: int | None) -> list[MessageView]:
-        return [MessageView(msg) for msg in messages]
+        ids = [msg.id for msg in messages]
+        parents = {
+            row.id: ParentPreview(row.id, _ref(row.author), preview(row.content), row.deleted_at is not None)
+            for row in m.Message.objects.select_related("author").filter(pk__in={x.parent_id for x in messages if x.parent_id})
+        }
+        reactions: dict[int, list[ReactionSummary]] = defaultdict(list)
+        grouped = (m.Reaction.objects.filter(message_id__in=ids).values("message_id", "emoji")
+                   .annotate(count=Count("id"), first=Min("id"), mine=Count("id", filter=Q(user_id=viewer_id)))
+                   .order_by("message_id", "first"))
+        for row in grouped:
+            reactions[row["message_id"]].append(ReactionSummary(row["emoji"], row["count"], row["mine"] > 0))
+        mentions: dict[int, list[MentionView]] = defaultdict(list)
+        for row in m.Mention.objects.filter(message_id__in=ids).select_related("mentioned_user").order_by("id"):
+            ranges = [TextRange(r["start"], r["length"]) for r in row.ranges]
+            mentions[row.message_id].append(MentionView(MentionType(row.type), _ref(row.mentioned_user), ranges))
+        return [
+            MessageView(
+                msg, parents.get(msg.parent_id),
+                [] if msg.is_deleted else reactions[msg.id],
+                [] if msg.is_deleted else mentions[msg.id],
+            )
+            for msg in messages
+        ]
+
+    def replace_mentions(self, message_id: int, mentions: list[tuple[MentionType, int | None, list[TextRange]]],
+                         moment: datetime) -> None:
+        m.Mention.objects.filter(message_id=message_id).delete()
+        m.Mention.objects.bulk_create([
+            m.Mention(message_id=message_id, type=kind, mentioned_user_id=user_id, created_at=moment,
+                      ranges=[{"start": r.start, "length": r.length} for r in ranges])
+            for kind, user_id, ranges in mentions
+        ])
+
+    def pins(self, channel_id: int, after: SortKey | None, limit: int) -> list[Pin]:
+        rows = _messages_qs().filter(channel_id=channel_id, pinned_at__isnull=False)
+        if after:
+            rows = rows.filter(Q(pinned_at__lt=after[0]) | Q(pinned_at=after[0], id__lt=after[1]))
+        return [
+            Pin(PinnedSummary(row.id, _ref(row.author), preview(row.content) or "", row.created_at),
+                row.channel_id, _ref(row.pinned_by), row.pinned_at)
+            for row in rows.order_by("-pinned_at", "-id")[:limit]
+        ]
+
+    def pin_count(self, channel_id: int) -> int:
+        return m.Message.objects.filter(channel_id=channel_id, pinned_at__isnull=False).count()
+
+    def search(self, channel_ids: list[int], query: str, after: SortKey | None, limit: int) -> list[Message]:
+        rows = _messages_qs().filter(channel_id__in=channel_ids, type=MessageType.USER, deleted_at__isnull=True,
+                                     content__icontains=query)
+        if after:
+            rows = rows.filter(Q(created_at__lt=after[0]) | Q(created_at=after[0], id__lt=after[1]))
+        return [_message(row) for row in rows.order_by("-created_at", "-id")[:limit]]
+
+
+class DjangoReactionRepository:
+    def add(self, message_id: int, user_id: int, emoji: str, moment: datetime) -> bool:
+        try:
+            with transaction.atomic():
+                m.Reaction.objects.create(message_id=message_id, user_id=user_id, emoji=emoji, created_at=moment)
+        except IntegrityError:
+            return False
+        return True
+
+    def remove(self, message_id: int, user_id: int, emoji: str) -> bool:
+        return m.Reaction.objects.filter(message_id=message_id, user_id=user_id, emoji=emoji).delete()[0] > 0
+
+    def distinct_emoji(self, message_id: int) -> set[str]:
+        return set(m.Reaction.objects.filter(message_id=message_id).values_list("emoji", flat=True))
+
+    def count(self, message_id: int, emoji: str) -> int:
+        return m.Reaction.objects.filter(message_id=message_id, emoji=emoji).count()
+
+    def users(self, message_id: int, emoji: str, after_id: int | None, limit: int) -> list[tuple[int, UserRef]]:
+        rows = m.Reaction.objects.filter(message_id=message_id, emoji=emoji).select_related("user")
+        if after_id is not None:
+            rows = rows.filter(pk__gt=after_id)
+        return [(row.id, _ref(row.user)) for row in rows.order_by("id")[:limit]]
+
+
+class DjangoNotificationRepository:
+    def _qs(self):
+        return m.Notification.objects.select_related("actor", "message", "task")
+
+    @staticmethod
+    def _item(row: m.Notification) -> NotificationItem:
+        if row.task_id:
+            text = row.task.title
+        else:
+            text = preview(row.message.content) if row.message else None
+        return NotificationItem(
+            id=row.id, user_id=row.user_id, team_id=row.team_id, type=NotificationType(row.type),
+            actor=_ref(row.actor), channel_id=row.channel_id, message_id=row.message_id, task_id=row.task_id,
+            task_status=TaskStatus(row.task_status) if row.task_status else None, preview=text,
+            is_read=row.is_read, read_at=row.read_at, created_at=row.created_at,
+        )
+
+    def _visible(self, user_id: int, team_id: int, channel_ids: list[int]):
+        return m.Notification.objects.filter(
+            Q(channel_id__isnull=True) | Q(channel_id__in=channel_ids), user_id=user_id, team_id=team_id,
+        )
+
+    def add_many(self, notifications: list[NewNotification]) -> list[NotificationItem]:
+        created = []
+        for item in notifications:
+            try:
+                with transaction.atomic():
+                    row = m.Notification.objects.create(
+                        user_id=item.user_id, team_id=item.team_id, type=item.type, actor_id=item.actor_id,
+                        channel_id=item.channel_id, message_id=item.message_id, task_id=item.task_id,
+                        task_status=item.task_status, created_at=item.created_at,
+                    )
+            except IntegrityError:
+                continue
+            created.append(row.id)
+        return [self._item(row) for row in self._qs().filter(pk__in=created).order_by("id")]
+
+    def notified_user_ids(self, message_id: int) -> set[int]:
+        return set(m.Notification.objects.filter(message_id=message_id).values_list("user_id", flat=True))
+
+    def page(self, user_id: int, team_id: int, channel_ids: list[int], unread_only: bool, after: SortKey | None,
+             limit: int) -> list[NotificationItem]:
+        rows = self._visible(user_id, team_id, channel_ids).select_related("actor", "message", "task")
+        if unread_only:
+            rows = rows.filter(is_read=False)
+        if after:
+            rows = rows.filter(Q(created_at__lt=after[0]) | Q(created_at=after[0], id__lt=after[1]))
+        return [self._item(row) for row in rows.order_by("-created_at", "-id")[:limit]]
+
+    def unread_count(self, user_id: int, team_id: int, channel_ids: list[int]) -> int:
+        return self._visible(user_id, team_id, channel_ids).filter(is_read=False).count()
+
+    def get(self, notification_id: int) -> NotificationItem | None:
+        row = self._qs().filter(pk=notification_id).first()
+        return self._item(row) if row else None
+
+    def mark_read(self, notification_id: int, moment: datetime) -> None:
+        m.Notification.objects.filter(pk=notification_id).update(is_read=True, read_at=moment)
+
+    def mark_all_read(self, user_id: int, team_id: int, channel_ids: list[int], moment: datetime) -> list[int]:
+        rows = self._visible(user_id, team_id, channel_ids).filter(is_read=False)
+        ids = list(rows.values_list("id", flat=True))
+        m.Notification.objects.filter(pk__in=ids).update(is_read=True, read_at=moment)
+        return ids
+
+    def delete_for_member(self, user_id: int, team_id: int) -> None:
+        m.Notification.objects.filter(user_id=user_id, team_id=team_id).delete()
 
 
 class DjangoReadStateRepository:
@@ -444,5 +620,29 @@ class DjangoReadStateRepository:
             for uid in user_ids
         ], ignore_conflicts=True)
 
+    def get(self, user_id: int, channel_id: int) -> ReadState | None:
+        row = m.ReadState.objects.filter(user_id=user_id, channel_id=channel_id).first()
+        return ReadState(row.user_id, row.channel_id, row.last_read_message_id, row.last_read_at) if row else None
+
+    def save(self, state: ReadState, moment: datetime) -> None:
+        m.ReadState.objects.filter(user_id=state.user_id, channel_id=state.channel_id).update(
+            last_read_message_id=state.last_read_message_id, last_read_at=state.last_read_at, updated_at=moment,
+        )
+
     def delete(self, user_id: int, channel_ids: Iterable[int]) -> None:
         m.ReadState.objects.filter(user_id=user_id, channel_id__in=list(channel_ids)).delete()
+
+    def unread(self, user_id: int, channel_ids: list[int]) -> list[UnreadChannel]:
+        result = []
+        for state in m.ReadState.objects.filter(user_id=user_id, channel_id__in=channel_ids).order_by("channel_id"):
+            if state.last_read_message_id is None:
+                after = Q(created_at__gt=state.last_read_at)
+            else:
+                after = Q(created_at__gt=state.last_read_at) | Q(created_at=state.last_read_at,
+                                                                  id__gt=state.last_read_message_id)
+            unread = (m.Message.objects.filter(after, channel_id=state.channel_id, deleted_at__isnull=True)
+                      .filter(Q(author_id__isnull=True) | ~Q(author_id=user_id)))
+            first = unread.order_by("created_at", "id").values_list("id", flat=True).first()
+            result.append(UnreadChannel(state.channel_id, unread.count(), state.last_read_message_id,
+                                        state.last_read_at, first))
+        return result

@@ -46,6 +46,8 @@ def test_live_messages_typing_and_presence(api, client):
             created = receive_until(owner_ws, "message.created")
             assert created["data"]["clientMessageId"] == client_id
             assert created["data"]["message"]["content"] == "hi @pijus"
+            notified = receive_until(owner_ws, "notification.created")
+            assert notified["data"]["notification"]["type"] == "MENTION" and notified["data"]["unreadCount"] == 1
 
             member_ws.send_json({"action": "typing.start", "data": {"channelId": 99999}})
             error = receive_until(member_ws, "connection.error")

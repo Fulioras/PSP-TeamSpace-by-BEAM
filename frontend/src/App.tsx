@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./hooks/auth";
 import { CheckEmailPage, LoginPage, RegisterPage, VerifyEmailPage } from "./pages/AuthPages";
+import CalendarPage from "./pages/CalendarPage";
 import ChannelPage from "./pages/ChannelPage";
 import ProfilePage from "./pages/ProfilePage";
 import TaskBoardPage from "./pages/TaskBoardPage";
@@ -34,6 +35,7 @@ export default function App() {
       >
         <Route index element={<TeamsPage />} />
         <Route path="profile" element={<ProfilePage />} />
+        <Route path="calendar" element={<CalendarPage />} />
         <Route path="teams/:teamId" element={<TeamLayout />}>
           <Route index element={<TeamHome />} />
           <Route path="channels/:channelId" element={<ChannelPage />} />
