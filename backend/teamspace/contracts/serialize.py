@@ -1,0 +1,32 @@
+from collections.abc import Callable
+from dataclasses import fields, is_dataclass
+from datetime import date, datetime
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel
+from pydantic.alias_generators import to_camel
+
+from . import schemas as s
+
+CONVERTERS: dict[type, Callable[[Any], BaseModel]] = {}
+
+
+def to_jsonable(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json", by_alias=True)
+    if type(value) in CONVERTERS:
+        return CONVERTERS[type(value)](value).model_dump(mode="json", by_alias=True)
+    if isinstance(value, dict):
+        return {key: to_jsonable(item) for key, item in value.items()}
+    if isinstance(value, list | tuple | set):
+        return [to_jsonable(item) for item in value]
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, datetime):
+        return s.iso_ms(value)
+    if isinstance(value, date):
+        return value.isoformat()
+    if is_dataclass(value):
+        return {to_camel(f.name): to_jsonable(getattr(value, f.name)) for f in fields(value)}
+    return value

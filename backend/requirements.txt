@@ -1,0 +1,10 @@
+django>=5.1,<7
+fastapi>=0.115
+uvicorn[standard]>=0.30
+psycopg[binary]>=3.2
+pwdlib[argon2]>=0.2
+pyjwt>=2.9
+redis>=5
+regex>=2024.9
+pydantic[email]>=2.8
+a2wsgi>=1.10
