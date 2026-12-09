@@ -195,3 +195,9 @@ class Page[T]:
     items: list[T]
     next_cursor: str | None = None
     prev_cursor: str | None = None
+
+
+@dataclass(slots=True)
+class PresenceEntry:
+    user: UserRef
+    availability: Availability | None

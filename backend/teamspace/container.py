@@ -12,7 +12,8 @@ from .infrastructure.adapters import (
     SmtpEmailSender,
     SystemClock,
 )
-from .infrastructure.realtime.broker import AfterCommitPublisher, MemoryBroker
+from .infrastructure.realtime.broker import AfterCommitPublisher, MemoryBroker, RedisBroker
+from .infrastructure.realtime.hub import ConnectionHub
 from .services.access import TeamAccessService
 from .services.auth import AuthService
 from .services.channels import ChannelService
@@ -21,13 +22,14 @@ from .services.permissions import PermissionService
 from .services.system_messages import SystemMessageService
 from .services.tasks import TaskService
 from .services.teams import InviteService, MemberService, TeamService
-from .services.users import ProfileService
+from .services.users import PresenceService, ProfileService, RealtimeService
 
 
 @dataclass
 class Container:
     email: object
-    broker: MemoryBroker
+    broker: MemoryBroker | RedisBroker
+    hub: ConnectionHub = field(default_factory=ConnectionHub)
     limiter: MemoryRateLimiter = field(default_factory=MemoryRateLimiter)
     clock: SystemClock = field(default_factory=SystemClock)
 
@@ -45,11 +47,13 @@ class Container:
         access = TeamAccessService(teams, channels, messages, read_states, tasks, events, clock)
         self.auth = AuthService(users, tokens, Argon2PasswordHasher(), JwtAccessTokenIssuer(config["JWT_SECRET"], clock),
                                 self.email, self.limiter, uow, clock, names, config["APP_URL"])
-        self.profile = ProfileService(users, teams, events, uow, names)
+        self.presence = PresenceService(self.hub, teams, users, self.permissions, events)
+        self.profile = ProfileService(users, teams, self.presence, events, uow, names)
+        self.realtime = RealtimeService(users, teams, channels, self.permissions, clock)
         self.teams = TeamService(teams, channels, read_states, self.permissions, events, uow, clock)
         self.members = MemberService(teams, users, access, self.permissions, system, events, self.email, uow, clock)
-        self.invites = InviteService(teams, invites, users, channels, access, self.permissions, system, events,
-                                     self.limiter, uow, clock)
+        self.invites = InviteService(teams, invites, users, channels, access, self.permissions, system, self.hub,
+                                     events, self.limiter, uow, clock)
         self.tasks = TaskService(tasks, teams, users, self.permissions, system, events, uow, clock)
         self.channels = ChannelService(channels, teams, messages, read_states, self.permissions, events, uow, clock)
         self.messages = MessageService(messages, self.permissions, users, events, self.limiter, uow, clock)
@@ -62,4 +66,5 @@ class Container:
                                     config["SMTP_PASSWORD"], config["EMAIL_FROM"])
         else:
             email = ConsoleEmailSender()
-        return cls(email=email, broker=MemoryBroker())
+        broker = RedisBroker(config["REDIS_URL"]) if config["REDIS_URL"] else MemoryBroker()
+        return cls(email=email, broker=broker)

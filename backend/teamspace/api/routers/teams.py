@@ -7,9 +7,11 @@ from ...contracts.schemas import (
     JoinedTeam,
     MemberOut,
     OwnershipOut,
+    PresenceOut,
     TeamListItemOut,
     TeamOut,
     member_out,
+    presence_out,
     team_out,
 )
 from .. import requests as rq
@@ -52,6 +54,12 @@ def delete_team(team_id: TeamId, user: CurrentUser, c: AppContainer) -> None:
 def list_members(team_id: TeamId, user: CurrentUser,
                  c: AppContainer) -> dict[str, list[MemberOut]]:
     return {"items": [member_out(m) for m in c.members.list(user.id, team_id)]}
+
+
+@api.get("/teams/{teamId}/presence")
+def team_presence(team_id: TeamId, user: CurrentUser,
+                  c: AppContainer) -> dict[str, list[PresenceOut]]:
+    return {"items": [presence_out(entry) for entry in c.presence.team(user.id, team_id)]}
 
 
 @api.patch("/teams/{teamId}/members/{userId}", response_model=MemberOut)

@@ -148,6 +148,9 @@ class AuthService:
             raise errors.Unauthorized()
         return user
 
+    def claims(self, access_token: str) -> dict:
+        return self._access.decode(access_token)
+
     def _open_session(self, user: User) -> Session:
         now = self._clock.now()
         user.last_seen_at = now

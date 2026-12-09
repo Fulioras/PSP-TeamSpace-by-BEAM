@@ -5,19 +5,34 @@ import MessageItem from "../components/MessageItem";
 import { useMe } from "../hooks/auth";
 import { keys, useChannels, useMessages, type MessagePages } from "../hooks/queries";
 import { useNumberParam, useTeamContext } from "../hooks/team";
+import { realtime } from "../realtime/connection";
+import { useTyping } from "../realtime/typing";
+
+const TYPING_INTERVAL = 3000;
 
 function Composer({ channelId }: { channelId: number }) {
   const client = useQueryClient();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const lastTyping = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     input.current?.focus();
   }, [channelId]);
 
+  useEffect(() => () => realtime.send("typing.stop", { channelId }), [channelId]);
+
   const change = (value: string) => {
     setText(value);
+    if (value.trim() && Date.now() - lastTyping.current > TYPING_INTERVAL) {
+      lastTyping.current = Date.now();
+      realtime.send("typing.start", { channelId });
+    }
+    if (!value.trim() && lastTyping.current) {
+      lastTyping.current = 0;
+      realtime.send("typing.stop", { channelId });
+    }
   };
 
   const send = async (clientMessageId = crypto.randomUUID(), attempt = 0): Promise<void> => {
@@ -35,6 +50,7 @@ function Composer({ channelId }: { channelId: number }) {
       });
       setText("");
       setError(null);
+      lastTyping.current = 0;
     } catch (err) {
       if (err instanceof ApiError && err.status === 429 && attempt < 3) {
         setError("Sending too fast, retrying…");
@@ -85,6 +101,7 @@ export default function ChannelPage() {
 
   const messages = useMessages(channelId);
   const items = useMemo(() => messages.data?.pages.flatMap((page) => page.items) ?? [], [messages.data]);
+  const typing = useTyping(channelId);
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -143,6 +160,9 @@ export default function ChannelPage() {
           </div>
         )}
         <div ref={bottom} />
+      </div>
+      <div className="h-5 px-4 text-xs text-slate-500">
+        {typing.length > 0 && `${typing.map((t) => t.displayName).join(", ")} ${typing.length > 1 ? "are" : "is"} typing…`}
       </div>
       <Composer channelId={channelId} />
     </div>

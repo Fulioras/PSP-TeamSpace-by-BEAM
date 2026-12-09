@@ -1,5 +1,5 @@
 from datetime import UTC, date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer
 from pydantic.alias_generators import to_camel
@@ -195,6 +195,14 @@ class MessageOut(ApiModel):
     mentions: list[MentionOut]
 
 
+class PresenceOut(ApiModel):
+    id: int
+    tag: str
+    display_name: str
+    status: Literal["ONLINE"] = "ONLINE"
+    availability: Availability | None
+
+
 def user_ref_out(ref: e.UserRef | None) -> UserRefOut | None:
     return UserRefOut.model_validate(ref) if ref else None
 
@@ -235,3 +243,8 @@ def message_out(view: e.MessageView) -> MessageOut:
             for mention in view.mentions
         ],
     )
+
+
+def presence_out(entry: e.PresenceEntry) -> PresenceOut:
+    return PresenceOut(id=entry.user.id, tag=entry.user.tag, display_name=entry.user.display_name,
+                       availability=entry.availability)

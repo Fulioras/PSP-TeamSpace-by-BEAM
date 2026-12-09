@@ -3,7 +3,7 @@ import { useState, type FormEvent } from "react";
 import { Navigate, NavLink, Outlet } from "react-router-dom";
 import { api, unwrap, type Channel } from "../api/client";
 import { ErrorText, Field, Modal } from "../components/ui";
-import { keys, useChannels, useMembers, useTeam } from "../hooks/queries";
+import { keys, useChannels, useMembers, usePresence, useTeam } from "../hooks/queries";
 import { useNumberParam, useTeamContext, type TeamContext } from "../hooks/team";
 
 function CreateChannel({ teamId, onClose }: { teamId: number; onClose: () => void }) {
@@ -80,6 +80,7 @@ export default function TeamLayout() {
   const { data: team, error } = useTeam(teamId);
   const { data: channels = [] } = useChannels(teamId);
   const { data: members = [] } = useMembers(teamId);
+  const { data: presence = [] } = usePresence(teamId);
   const [creating, setCreating] = useState(false);
 
   if (error) return <Navigate to="/" replace />;
@@ -87,6 +88,7 @@ export default function TeamLayout() {
 
   const isManager = team.myRole === "OWNER" || team.myRole === "ADMIN";
   const context: TeamContext = { team, isManager, isOwner: team.myRole === "OWNER" };
+  const online = new Map(presence.map((p) => [p.id, p.availability]));
 
   return (
     <div className="flex h-full">
@@ -128,7 +130,9 @@ export default function TeamLayout() {
           <div className="mb-1 text-xs uppercase tracking-wide text-slate-400">Members</div>
           {members.map((m) => (
             <div key={m.id} className="flex items-center gap-2 py-0.5 text-sm">
+              <span className={`h-2 w-2 rounded-full ${online.has(m.id!) ? "bg-emerald-400" : "bg-slate-500"}`} />
               <span className="truncate">{m.displayName}</span>
+              {online.get(m.id!) && <span className="text-xs text-slate-400">{online.get(m.id!)?.toLowerCase().replaceAll("_", " ")}</span>}
             </div>
           ))}
         </div>

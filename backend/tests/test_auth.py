@@ -71,8 +71,8 @@ def test_resend_verification_invalidates_old_links(api, client):
 
 def test_profile_and_preferences(api):
     user = api.user("lina")
-    updated = api.call("PATCH", "/users/me", user, json={"displayName": "  Lina 🚀 "}).json()
-    assert updated["displayName"] == "Lina 🚀"
+    updated = api.call("PATCH", "/users/me", user, json={"displayName": "  Lina 🚀 ", "availability": "BUSY"}).json()
+    assert updated["displayName"] == "Lina 🚀" and updated["availability"] == "BUSY"
     prefs = api.call("PATCH", "/users/me/preferences", user, json={"dateFormat": "DMY", "timeZone": "Europe/Vilnius"})
     assert prefs.json()["timeZone"] == "Europe/Vilnius"
     bad = api.call("PATCH", "/users/me/preferences", user, json={"timeZone": "Mars/Base"})

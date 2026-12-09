@@ -12,6 +12,7 @@ from ..domain.ports import (
     EmailSender,
     EventPublisher,
     InviteRepository,
+    PresenceTracker,
     RateLimiter,
     ReadStateRepository,
     TeamRepository,
@@ -190,8 +191,8 @@ class MemberService:
 class InviteService:
     def __init__(self, teams: TeamRepository, invites: InviteRepository, users: UserRepository,
                  channels: ChannelRepository, access: TeamAccessService, permissions: PermissionService,
-                 system: SystemMessageService, events: EventPublisher, limiter: RateLimiter, uow: UnitOfWork,
-                 clock: Clock) -> None:
+                 system: SystemMessageService, presence: PresenceTracker, events: EventPublisher,
+                 limiter: RateLimiter, uow: UnitOfWork, clock: Clock) -> None:
         self._teams = teams
         self._invites = invites
         self._users = users
@@ -199,6 +200,7 @@ class InviteService:
         self._access = access
         self._permissions = permissions
         self._system = system
+        self._presence = presence
         self._events = events
         self._limiter = limiter
         self._uow = uow
@@ -247,9 +249,10 @@ class InviteService:
             self._access.grant(invite.team_id, user_id)
             user = self._users.get(user_id)
             self._system.post(invite.team_id, f"@{user.tag} joined the team")
+            status = "ONLINE" if self._presence.online_ids([user_id]) else "OFFLINE"
             self._events.event(team_group(invite.team_id), "member.joined", {
                 "teamId": invite.team_id,
                 "member": {"id": user.id, "tag": user.tag, "displayName": user.display_name, "role": Role.MEMBER,
-                           "status": "OFFLINE", "joinedAt": now},
+                           "status": status, "joinedAt": now},
             })
             return self._teams.summary(invite.team_id, user_id)

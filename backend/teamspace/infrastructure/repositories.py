@@ -350,6 +350,10 @@ class DjangoChannelRepository:
             channel.is_member = False
         return channels
 
+    def viewable_ids_all_teams(self, user_id: int) -> list[int]:
+        teams = m.TeamMember.objects.filter(user_id=user_id).values("team_id")
+        return list(m.Channel.objects.filter(self._viewable_q(user_id), team_id__in=teams).values_list("id", flat=True))
+
     def public_ids(self, team_id: int) -> list[int]:
         return list(m.Channel.objects.filter(team_id=team_id, type=ChannelType.PUBLIC).values_list("id", flat=True))
 

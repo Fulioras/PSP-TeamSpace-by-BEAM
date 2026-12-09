@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
@@ -8,6 +9,7 @@ from django.db import transaction
 from ...contracts.serialize import to_jsonable
 
 logger = logging.getLogger("teamspace.realtime")
+CHANNEL = "teamspace.events"
 Handler = Callable[[dict[str, Any]], Awaitable[None]]
 
 
@@ -26,8 +28,27 @@ class MemoryBroker:
             await handler(await self._queue.get())
 
 
+class RedisBroker:
+    def __init__(self, url: str) -> None:
+        import redis
+        import redis.asyncio as aioredis
+
+        self._sync = redis.Redis.from_url(url)
+        self._async = aioredis.Redis.from_url(url)
+
+    def publish(self, envelope: dict[str, Any]) -> None:
+        self._sync.publish(CHANNEL, json.dumps(envelope))
+
+    async def run(self, handler: Handler) -> None:
+        async with self._async.pubsub() as pubsub:
+            await pubsub.subscribe(CHANNEL)
+            async for item in pubsub.listen():
+                if item["type"] == "message":
+                    await handler(json.loads(item["data"]))
+
+
 class AfterCommitPublisher:
-    def __init__(self, broker: MemoryBroker) -> None:
+    def __init__(self, broker: MemoryBroker | RedisBroker) -> None:
         self._broker = broker
 
     def event(self, group: str, name: str, data: dict[str, Any], exclude_user: int | None = None) -> None:

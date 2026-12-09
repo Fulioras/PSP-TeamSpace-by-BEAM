@@ -4,7 +4,7 @@ from typing import Annotated
 from pydantic import EmailStr, Field, StringConstraints
 
 from ..contracts.schemas import ApiModel
-from ..domain.enums import ChannelType, DateFormat, Role, TaskStatus, TimeFormat
+from ..domain.enums import Availability, ChannelType, DateFormat, Role, TaskStatus, TimeFormat
 
 TeamName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
@@ -41,6 +41,7 @@ class LogoutIn(RefreshIn):
 
 class ProfileIn(ApiModel):
     display_name: str | None = Field(default=None, max_length=64)
+    availability: Availability | None = None
 
 
 class PreferencesIn(ApiModel):

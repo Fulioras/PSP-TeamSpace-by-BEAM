@@ -40,3 +40,5 @@ export function formatDate(value: string, me: Me | null): string {
 }
 
 export const STATUS_LABELS = { OPEN: "Open", IN_PROGRESS: "In progress", PENDING_REVIEW: "Pending review", DONE: "Done" } as const;
+
+export const AVAILABILITY_LABELS = { AVAILABLE: "Available", BUSY: "Busy", DO_NOT_DISTURB: "Do not disturb" } as const;
