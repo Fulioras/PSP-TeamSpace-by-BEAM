@@ -73,6 +73,20 @@ class Api:
     def call(self, method: str, url: str, who: dict, **kwargs):
         return self.client.request(method, url, headers=who["headers"], **kwargs)
 
+    def team(self, owner: dict, name: str = "Vilkai") -> dict:
+        response = self.call("POST", "/teams", owner, json={"name": name})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    def join(self, team: dict, owner: dict, user: dict) -> None:
+        code = self.call("POST", f"/teams/{team['id']}/invites", owner).json()["code"]
+        response = self.call("POST", "/invites/join", user, json={"code": code})
+        assert response.status_code == 200, response.text
+
+    def promote(self, team: dict, owner: dict, user: dict) -> None:
+        response = self.call("PATCH", f"/teams/{team['id']}/members/{user['id']}", owner, json={"role": "ADMIN"})
+        assert response.status_code == 200, response.text
+
 
 @pytest.fixture
 def api(client: TestClient, container: Container) -> Api:

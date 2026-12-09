@@ -11,6 +11,9 @@ export default function AppShell() {
           TeamSpace
         </NavLink>
         <nav className="flex gap-1 text-sm">
+          <NavLink to="/" end className={({ isActive }) => `btn-ghost ${isActive ? "bg-slate-200" : ""}`}>
+            Teams
+          </NavLink>
         </nav>
         <div className="ml-auto flex items-center gap-2 text-sm">
           <NavLink to="/profile" className="btn-ghost">

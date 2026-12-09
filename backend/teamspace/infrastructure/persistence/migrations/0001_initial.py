@@ -11,6 +11,98 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.CreateModel(
+            name="Channel",
+            fields=[
+                (
+                    "id",
+                    models.AutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("name", models.CharField(max_length=50)),
+                ("type", models.CharField(max_length=8)),
+                ("is_default", models.BooleanField(default=False)),
+                ("created_at", models.DateTimeField()),
+            ],
+            options={
+                "db_table": "channels",
+            },
+        ),
+        migrations.CreateModel(
+            name="Team",
+            fields=[
+                (
+                    "id",
+                    models.AutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("name", models.CharField(max_length=64)),
+                ("created_at", models.DateTimeField()),
+                ("updated_at", models.DateTimeField()),
+            ],
+            options={
+                "db_table": "teams",
+            },
+        ),
+        migrations.CreateModel(
+            name="Message",
+            fields=[
+                (
+                    "id",
+                    models.AutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("type", models.CharField(max_length=8)),
+                ("content", models.TextField(null=True)),
+                ("client_message_id", models.CharField(max_length=64, null=True)),
+                ("edit_count", models.SmallIntegerField(default=0)),
+                ("edited_at", models.DateTimeField(null=True)),
+                ("deleted_at", models.DateTimeField(null=True)),
+                ("pinned_at", models.DateTimeField(null=True)),
+                ("created_at", models.DateTimeField()),
+                (
+                    "channel",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.channel",
+                    ),
+                ),
+                (
+                    "parent",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.RESTRICT,
+                        related_name="+",
+                        to="persistence.message",
+                    ),
+                ),
+            ],
+            options={
+                "db_table": "messages",
+            },
+        ),
+        migrations.AddField(
+            model_name="channel",
+            name="team",
+            field=models.ForeignKey(
+                on_delete=django.db.models.deletion.CASCADE,
+                related_name="+",
+                to="persistence.team",
+            ),
+        ),
+        migrations.CreateModel(
             name="User",
             fields=[
                 (
@@ -44,6 +136,15 @@ class Migration(migrations.Migration):
                 ],
             },
         ),
+        migrations.AddField(
+            model_name="team",
+            name="owner",
+            field=models.ForeignKey(
+                on_delete=django.db.models.deletion.RESTRICT,
+                related_name="+",
+                to="persistence.user",
+            ),
+        ),
         migrations.CreateModel(
             name="RefreshToken",
             fields=[
@@ -71,6 +172,63 @@ class Migration(migrations.Migration):
             ],
             options={
                 "db_table": "refresh_tokens",
+            },
+        ),
+        migrations.AddField(
+            model_name="message",
+            name="author",
+            field=models.ForeignKey(
+                null=True,
+                on_delete=django.db.models.deletion.RESTRICT,
+                related_name="+",
+                to="persistence.user",
+            ),
+        ),
+        migrations.AddField(
+            model_name="message",
+            name="pinned_by",
+            field=models.ForeignKey(
+                null=True,
+                on_delete=django.db.models.deletion.SET_NULL,
+                related_name="+",
+                to="persistence.user",
+            ),
+        ),
+        migrations.CreateModel(
+            name="Invite",
+            fields=[
+                (
+                    "id",
+                    models.AutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("code", models.CharField(max_length=8, unique=True)),
+                ("created_at", models.DateTimeField()),
+                ("expires_at", models.DateTimeField()),
+                ("revoked_at", models.DateTimeField(null=True)),
+                (
+                    "team",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.team",
+                    ),
+                ),
+                (
+                    "created_by",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.RESTRICT,
+                        related_name="+",
+                        to="persistence.user",
+                    ),
+                ),
+            ],
+            options={
+                "db_table": "invites",
             },
         ),
         migrations.CreateModel(
@@ -101,5 +259,88 @@ class Migration(migrations.Migration):
             options={
                 "db_table": "email_verification_tokens",
             },
+        ),
+        migrations.AddField(
+            model_name="channel",
+            name="created_by",
+            field=models.ForeignKey(
+                on_delete=django.db.models.deletion.RESTRICT,
+                related_name="+",
+                to="persistence.user",
+            ),
+        ),
+        migrations.CreateModel(
+            name="TeamMember",
+            fields=[
+                (
+                    "id",
+                    models.AutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("role", models.CharField(max_length=8)),
+                ("joined_at", models.DateTimeField()),
+                (
+                    "team",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="members",
+                        to="persistence.team",
+                    ),
+                ),
+                (
+                    "user",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="memberships",
+                        to="persistence.user",
+                    ),
+                ),
+            ],
+            options={
+                "db_table": "team_members",
+                "constraints": [
+                    models.UniqueConstraint(
+                        fields=("team", "user"), name="team_members_team_user_uniq"
+                    ),
+                    models.UniqueConstraint(
+                        condition=models.Q(("role", "OWNER")),
+                        fields=("team",),
+                        name="team_members_one_owner",
+                    ),
+                ],
+            },
+        ),
+        migrations.AddIndex(
+            model_name="message",
+            index=models.Index(
+                fields=["channel", "created_at", "id"],
+                name="messages_channel_19cd73_idx",
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="invite",
+            index=models.Index(
+                fields=["team", "expires_at"], name="invites_team_id_656ec4_idx"
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="channel",
+            constraint=models.UniqueConstraint(
+                models.F("team"),
+                django.db.models.functions.text.Lower("name"),
+                name="channels_team_name_uniq",
+            ),
+        ),
+        migrations.AddConstraint(
+            model_name="channel",
+            constraint=models.UniqueConstraint(
+                condition=models.Q(("is_default", True)),
+                fields=("team",),
+                name="channels_one_default",
+            ),
         ),
     ]

@@ -1,0 +1,7 @@
+from typing import Annotated
+
+from fastapi import Path
+
+TeamId = Annotated[int, Path(alias="teamId", gt=0)]
+UserId = Annotated[int, Path(alias="userId", gt=0)]
+InviteId = Annotated[int, Path(alias="inviteId", gt=0)]

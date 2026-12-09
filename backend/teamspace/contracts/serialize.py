@@ -7,9 +7,13 @@ from typing import Any
 from pydantic import BaseModel
 from pydantic.alias_generators import to_camel
 
+from ..domain import entities as e
 from . import schemas as s
 
-CONVERTERS: dict[type, Callable[[Any], BaseModel]] = {}
+CONVERTERS: dict[type, Callable[[Any], BaseModel]] = {
+    e.UserRef: s.UserRefOut.model_validate,
+    e.Member: s.member_out,
+}
 
 
 def to_jsonable(value: Any) -> Any:

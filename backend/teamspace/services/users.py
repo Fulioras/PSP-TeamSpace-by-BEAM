@@ -5,7 +5,10 @@ from zoneinfo import available_timezones
 
 from ..domain.entities import User
 from ..domain.errors import ValidationFailed
+from ..domain.groups import team_group
 from ..domain.ports import (
+    EventPublisher,
+    TeamRepository,
     UnitOfWork,
     UserRepository,
 )
@@ -15,8 +18,11 @@ PREFERENCE_FIELDS = ("date_format", "time_format", "time_zone")
 
 
 class ProfileService:
-    def __init__(self, users: UserRepository, uow: UnitOfWork, names: NameFilter) -> None:
+    def __init__(self, users: UserRepository, teams: TeamRepository, events: EventPublisher, uow: UnitOfWork,
+                 names: NameFilter) -> None:
         self._users = users
+        self._teams = teams
+        self._events = events
         self._uow = uow
         self._names = names
 
@@ -26,6 +32,8 @@ class ProfileService:
                 name = clean_display_name(changes["display_name"], self._names)
                 if name != user.display_name:
                     user.display_name = name
+                    for team_id in self._teams.team_ids_for_user(user.id):
+                        self._events.event(team_group(team_id), "user.updated", {"user": user.ref})
             self._users.save(user)
         return user
 

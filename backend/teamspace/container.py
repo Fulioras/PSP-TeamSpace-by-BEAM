@@ -12,8 +12,12 @@ from .infrastructure.adapters import (
     SmtpEmailSender,
     SystemClock,
 )
-from .infrastructure.realtime.broker import MemoryBroker
+from .infrastructure.realtime.broker import AfterCommitPublisher, MemoryBroker
+from .services.access import TeamAccessService
 from .services.auth import AuthService
+from .services.permissions import PermissionService
+from .services.system_messages import SystemMessageService
+from .services.teams import InviteService, MemberService, TeamService
 from .services.users import ProfileService
 
 
@@ -28,10 +32,20 @@ class Container:
         config = settings.TEAMSPACE
         uow, clock, names = repos.DjangoUnitOfWork(), self.clock, ProfanityNameFilter()
         users, tokens = repos.DjangoUserRepository(), repos.DjangoAuthTokenRepository()
+        teams, invites = repos.DjangoTeamRepository(), repos.DjangoInviteRepository()
+        channels, messages = repos.DjangoChannelRepository(), repos.DjangoMessageRepository()
+        events = AfterCommitPublisher(self.broker)
 
+        self.permissions = PermissionService(teams)
+        system = SystemMessageService(channels, messages, events, clock)
+        access = TeamAccessService(teams, channels, events, clock)
         self.auth = AuthService(users, tokens, Argon2PasswordHasher(), JwtAccessTokenIssuer(config["JWT_SECRET"], clock),
                                 self.email, self.limiter, uow, clock, names, config["APP_URL"])
-        self.profile = ProfileService(users, uow, names)
+        self.profile = ProfileService(users, teams, events, uow, names)
+        self.teams = TeamService(teams, channels, self.permissions, events, uow, clock)
+        self.members = MemberService(teams, users, access, self.permissions, system, events, self.email, uow, clock)
+        self.invites = InviteService(teams, invites, users, channels, access, self.permissions, system, events,
+                                     self.limiter, uow, clock)
 
     @classmethod
     def from_settings(cls) -> "Container":

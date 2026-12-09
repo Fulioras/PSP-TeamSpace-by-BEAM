@@ -1,5 +1,5 @@
 from django.db import models
-from django.db.models import UniqueConstraint
+from django.db.models import F, Q, UniqueConstraint
 from django.db.models.functions import Lower
 
 
@@ -44,3 +44,80 @@ class RefreshToken(models.Model):
 
     class Meta:
         db_table = "refresh_tokens"
+
+
+class Team(models.Model):
+    name = models.CharField(max_length=64)
+    owner = models.ForeignKey(User, on_delete=models.RESTRICT, related_name="+")
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "teams"
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class TeamMember(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="members")
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="memberships")
+    role = models.CharField(max_length=8)
+    joined_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "team_members"
+        constraints = [
+            UniqueConstraint(fields=["team", "user"], name="team_members_team_user_uniq"),
+            UniqueConstraint(fields=["team"], condition=Q(role="OWNER"), name="team_members_one_owner"),
+        ]
+
+
+class Invite(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="+")
+    code = models.CharField(max_length=8, unique=True)
+    created_by = models.ForeignKey(User, on_delete=models.RESTRICT, related_name="+")
+    created_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "invites"
+        indexes = [models.Index(fields=["team", "expires_at"])]
+
+
+class Channel(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="+")
+    name = models.CharField(max_length=50)
+    type = models.CharField(max_length=8)
+    is_default = models.BooleanField(default=False)
+    created_at = models.DateTimeField()
+    created_by = models.ForeignKey(User, on_delete=models.RESTRICT, related_name="+")
+
+    class Meta:
+        db_table = "channels"
+        constraints = [
+            UniqueConstraint(F("team"), Lower("name"), name="channels_team_name_uniq"),
+            UniqueConstraint(fields=["team"], condition=Q(is_default=True), name="channels_one_default"),
+        ]
+
+
+class Message(models.Model):
+    channel = models.ForeignKey(Channel, on_delete=models.CASCADE, related_name="+")
+    type = models.CharField(max_length=8)
+    author = models.ForeignKey(User, on_delete=models.RESTRICT, null=True, related_name="+")
+    content = models.TextField(null=True)
+    client_message_id = models.CharField(max_length=64, null=True)
+    parent = models.ForeignKey("self", on_delete=models.RESTRICT, null=True, related_name="+")
+    edit_count = models.SmallIntegerField(default=0)
+    edited_at = models.DateTimeField(null=True)
+    deleted_at = models.DateTimeField(null=True)
+    pinned_at = models.DateTimeField(null=True)
+    pinned_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="+")
+    created_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "messages"
+        indexes = [
+            models.Index(fields=["channel", "created_at", "id"]),
+        ]

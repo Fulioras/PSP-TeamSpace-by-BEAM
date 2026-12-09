@@ -1,9 +1,13 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from .enums import (
     Availability,
+    ChannelType,
     DateFormat,
+    MentionType,
+    MessageType,
+    Role,
     TimeFormat,
 )
 
@@ -42,6 +46,123 @@ class StoredToken:
     user_id: int
     expires_at: datetime
     used_or_revoked_at: datetime | None
+
+
+@dataclass(slots=True)
+class Team:
+    id: int | None
+    name: str
+    owner_id: int
+    created_at: datetime
+    updated_at: datetime
+
+
+@dataclass(slots=True)
+class Membership:
+    team_id: int
+    user_id: int
+    role: Role
+    joined_at: datetime
+
+
+@dataclass(slots=True)
+class Member:
+    user: UserRef
+    role: Role
+    joined_at: datetime
+    availability: Availability | None = None
+
+
+@dataclass(slots=True)
+class TeamSummary:
+    team: Team
+    my_role: Role
+    member_count: int
+    general_channel_id: int
+
+
+@dataclass(slots=True)
+class Invite:
+    id: int | None
+    team_id: int
+    code: str
+    created_by: UserRef
+    created_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None = None
+
+
+@dataclass(slots=True)
+class Channel:
+    id: int | None
+    team_id: int
+    name: str
+    type: ChannelType
+    is_default: bool
+    created_at: datetime
+    created_by_id: int
+    is_member: bool | None = None
+
+    @property
+    def group(self) -> str:
+        return f"channel-{self.id}"
+
+
+@dataclass(slots=True)
+class Message:
+    id: int | None
+    channel_id: int
+    type: MessageType
+    author: UserRef | None
+    content: str | None
+    created_at: datetime
+    client_message_id: str | None = None
+    parent_id: int | None = None
+    edit_count: int = 0
+    edited_at: datetime | None = None
+    deleted_at: datetime | None = None
+    pinned_at: datetime | None = None
+    pinned_by: UserRef | None = None
+
+    @property
+    def is_deleted(self) -> bool:
+        return self.deleted_at is not None
+
+
+@dataclass(slots=True)
+class TextRange:
+    start: int
+    length: int
+
+
+@dataclass(slots=True)
+class MentionView:
+    type: MentionType
+    user: UserRef | None
+    ranges: list[TextRange]
+
+
+@dataclass(slots=True)
+class ReactionSummary:
+    emoji: str
+    count: int
+    reacted_by_me: bool
+
+
+@dataclass(slots=True)
+class ParentPreview:
+    id: int
+    author: UserRef | None
+    preview: str | None
+    is_deleted: bool
+
+
+@dataclass(slots=True)
+class MessageView:
+    message: Message
+    parent: ParentPreview | None = None
+    reactions: list[ReactionSummary] = field(default_factory=list)
+    mentions: list[MentionView] = field(default_factory=list)
 
 
 @dataclass(slots=True)

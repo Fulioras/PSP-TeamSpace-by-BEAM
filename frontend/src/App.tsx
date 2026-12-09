@@ -3,6 +3,9 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./hooks/auth";
 import { CheckEmailPage, LoginPage, RegisterPage, VerifyEmailPage } from "./pages/AuthPages";
 import ProfilePage from "./pages/ProfilePage";
+import TeamLayout, { TeamHome } from "./pages/TeamLayout";
+import TeamSettingsPage from "./pages/TeamSettingsPage";
+import TeamsPage from "./pages/TeamsPage";
 import AppShell from "./components/AppShell";
 
 function RequireAuth({ children }: { children: ReactNode }) {
@@ -27,8 +30,12 @@ export default function App() {
           </RequireAuth>
         }
       >
-        <Route index element={<Navigate to="/profile" replace />} />
+        <Route index element={<TeamsPage />} />
         <Route path="profile" element={<ProfilePage />} />
+        <Route path="teams/:teamId" element={<TeamLayout />}>
+          <Route index element={<TeamHome />} />
+          <Route path="settings" element={<TeamSettingsPage />} />
+        </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
