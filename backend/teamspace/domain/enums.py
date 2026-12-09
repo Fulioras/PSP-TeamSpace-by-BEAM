@@ -11,6 +11,13 @@ class Role(StrEnum):
         return self in (Role.OWNER, Role.ADMIN)
 
 
+class TaskStatus(StrEnum):
+    OPEN = "OPEN"
+    IN_PROGRESS = "IN_PROGRESS"
+    PENDING_REVIEW = "PENDING_REVIEW"
+    DONE = "DONE"
+
+
 class ChannelType(StrEnum):
     PUBLIC = "PUBLIC"
     PRIVATE = "PRIVATE"
@@ -43,3 +50,10 @@ class TimeFormat(StrEnum):
     AUTO = "AUTO"
     H24 = "H24"
     H12 = "H12"
+
+
+class TaskChange(StrEnum):
+    CREATED = "CREATED"
+    EDITED = "EDITED"
+    ASSIGNED = "ASSIGNED"
+    STATUS_CHANGED = "STATUS_CHANGED"

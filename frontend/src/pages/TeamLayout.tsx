@@ -20,6 +20,9 @@ export default function TeamLayout() {
           <h2 className="truncate text-lg font-bold">{team.name}</h2>
         </div>
         <nav className="flex flex-col gap-0.5 text-sm">
+          <NavLink to={`/teams/${teamId}/tasks`} className={({ isActive }) => `rounded px-2 py-1 ${isActive ? "bg-indigo-600" : "hover:bg-slate-700"}`}>
+            ✅ Task board
+          </NavLink>
           {isManager && (
             <NavLink to={`/teams/${teamId}/settings`} className={({ isActive }) => `rounded px-2 py-1 ${isActive ? "bg-indigo-600" : "hover:bg-slate-700"}`}>
               ⚙️ Team settings
@@ -51,5 +54,5 @@ export default function TeamLayout() {
 
 export function TeamHome() {
   const { team } = useTeamContext();
-  return <Navigate to={`/teams/${team.id}/settings`} replace />;
+  return <Navigate to={`/teams/${team.id}/tasks`} replace />;
 }

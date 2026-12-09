@@ -89,7 +89,11 @@ def test_leaving_cleans_up_and_releases_tasks(api):
     team = api.team(owner)
     api.join(team, owner, member)
     tid = team["id"]
+    task = api.call("POST", f"/teams/{tid}/tasks", owner, json={"title": "Write docs", "assigneeId": member["id"]}).json()
+    api.call("POST", f"/tasks/{task['id']}/status", member, json={"status": "IN_PROGRESS"})
     assert api.call("POST", f"/teams/{tid}/leave", member).status_code == 204
+    released = api.call("GET", f"/tasks/{task['id']}", owner).json()
+    assert released["assignee"] is None and released["status"] == "OPEN"
     assert api.call("GET", f"/teams/{tid}", member).json()["error"]["code"] == "TEAM_NOT_FOUND"
     assert "@rokas left the team" in general_texts(api, owner, team)
     api.join(team, owner, member)

@@ -146,6 +146,59 @@ class Migration(migrations.Migration):
             ),
         ),
         migrations.CreateModel(
+            name="Task",
+            fields=[
+                (
+                    "id",
+                    models.AutoField(
+                        auto_created=True,
+                        primary_key=True,
+                        serialize=False,
+                        verbose_name="ID",
+                    ),
+                ),
+                ("title", models.CharField(max_length=120)),
+                (
+                    "description",
+                    models.CharField(blank=True, default="", max_length=2000),
+                ),
+                ("status", models.CharField(max_length=16)),
+                ("due_date", models.DateField(null=True)),
+                ("review_comment", models.CharField(max_length=1000, null=True)),
+                ("created_at", models.DateTimeField()),
+                ("updated_at", models.DateTimeField()),
+                ("completed_at", models.DateTimeField(null=True)),
+                (
+                    "team",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.CASCADE,
+                        related_name="+",
+                        to="persistence.team",
+                    ),
+                ),
+                (
+                    "assignee",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="persistence.user",
+                    ),
+                ),
+                (
+                    "created_by",
+                    models.ForeignKey(
+                        on_delete=django.db.models.deletion.RESTRICT,
+                        related_name="+",
+                        to="persistence.user",
+                    ),
+                ),
+            ],
+            options={
+                "db_table": "tasks",
+            },
+        ),
+        migrations.CreateModel(
             name="RefreshToken",
             fields=[
                 (
@@ -313,6 +366,21 @@ class Migration(migrations.Migration):
                     ),
                 ],
             },
+        ),
+        migrations.AddIndex(
+            model_name="task",
+            index=models.Index(
+                models.F("team"),
+                models.F("status"),
+                models.OrderBy(models.F("updated_at"), descending=True),
+                name="tasks_team_status_updated",
+            ),
+        ),
+        migrations.AddIndex(
+            model_name="task",
+            index=models.Index(
+                fields=["assignee", "due_date"], name="tasks_assigne_3728f7_idx"
+            ),
         ),
         migrations.AddIndex(
             model_name="message",

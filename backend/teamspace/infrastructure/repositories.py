@@ -2,7 +2,7 @@ from collections.abc import Iterable
 from datetime import datetime
 
 from django.db import transaction
-from django.db.models import Case, Count, IntegerField, Value, When
+from django.db.models import Case, Count, IntegerField, Q, Value, When
 from django.db.models.functions import Lower
 
 from ..domain.entities import (
@@ -12,6 +12,7 @@ from ..domain.entities import (
     Membership,
     Message,
     StoredToken,
+    Task,
     Team,
     TeamSummary,
     User,
@@ -23,8 +24,10 @@ from ..domain.enums import (
     DateFormat,
     MessageType,
     Role,
+    TaskStatus,
     TimeFormat,
 )
+from ..domain.ports import SortKey
 from .persistence import models as m
 
 ROLE_ORDER = Case(When(role="OWNER", then=Value(0)), When(role="ADMIN", then=Value(1)), default=Value(2),
@@ -54,6 +57,15 @@ def _membership(row: m.TeamMember) -> Membership:
 
 def _invite(row: m.Invite) -> Invite:
     return Invite(row.id, row.team_id, row.code, _ref(row.created_by), row.created_at, row.expires_at, row.revoked_at)
+
+
+def _task(row: m.Task) -> Task:
+    return Task(
+        id=row.id, team_id=row.team_id, title=row.title, description=row.description, status=TaskStatus(row.status),
+        created_by=_ref(row.created_by), created_at=row.created_at, updated_at=row.updated_at,
+        assignee=_ref(row.assignee), due_date=row.due_date, review_comment=row.review_comment,
+        completed_at=row.completed_at,
+    )
 
 
 def _channel(row: m.Channel) -> Channel:
@@ -245,6 +257,53 @@ class DjangoInviteRepository:
 
     def revoke(self, invite_id: int, moment: datetime) -> None:
         m.Invite.objects.filter(pk=invite_id).update(revoked_at=moment)
+
+
+class DjangoTaskRepository:
+    def _qs(self):
+        return m.Task.objects.select_related("created_by", "assignee")
+
+    def add(self, task: Task) -> Task:
+        row = m.Task.objects.create(
+            team_id=task.team_id, title=task.title, description=task.description, status=task.status,
+            created_by_id=task.created_by.id, assignee_id=task.assignee.id if task.assignee else None,
+            due_date=task.due_date, created_at=task.created_at, updated_at=task.updated_at,
+        )
+        task.id = row.id
+        return task
+
+    def get(self, task_id: int) -> Task | None:
+        row = self._qs().filter(pk=task_id).first()
+        return _task(row) if row else None
+
+    def get_for_update(self, task_id: int) -> Task | None:
+        locked = m.Task.objects.select_for_update().filter(pk=task_id).exists()
+        return self.get(task_id) if locked else None
+
+    def save(self, task: Task) -> None:
+        m.Task.objects.filter(pk=task.id).update(
+            title=task.title, description=task.description, status=task.status,
+            assignee_id=task.assignee.id if task.assignee else None, due_date=task.due_date,
+            review_comment=task.review_comment, updated_at=task.updated_at, completed_at=task.completed_at,
+        )
+
+    def delete(self, task_id: int) -> None:
+        m.Task.objects.filter(pk=task_id).delete()
+
+    def page(self, team_id: int, status: TaskStatus | None, assignee_id: int | None, after: SortKey | None,
+             limit: int) -> list[Task]:
+        rows = self._qs().filter(team_id=team_id)
+        if status:
+            rows = rows.filter(status=status)
+        if assignee_id is not None:
+            rows = rows.filter(assignee_id=assignee_id)
+        if after:
+            rows = rows.filter(Q(updated_at__lt=after[0]) | Q(updated_at=after[0], id__lt=after[1]))
+        return [_task(row) for row in rows.order_by("-updated_at", "-id")[:limit]]
+
+    def unfinished_assigned_to(self, team_id: int, user_id: int) -> list[Task]:
+        rows = self._qs().filter(team_id=team_id, assignee_id=user_id).exclude(status=TaskStatus.DONE)
+        return [_task(row) for row in rows]
 
 
 class DjangoChannelRepository:

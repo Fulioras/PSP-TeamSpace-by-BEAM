@@ -1,11 +1,13 @@
+from datetime import date
 from typing import Annotated
 
 from pydantic import EmailStr, Field, StringConstraints
 
 from ..contracts.schemas import ApiModel
-from ..domain.enums import DateFormat, Role, TimeFormat
+from ..domain.enums import DateFormat, Role, TaskStatus, TimeFormat
 
 TeamName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+TaskTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
 class RegisterIn(ApiModel):
@@ -60,3 +62,25 @@ class UserIdIn(ApiModel):
 
 class JoinIn(ApiModel):
     code: str
+
+
+class TaskCreateIn(ApiModel):
+    title: TaskTitle
+    description: Annotated[str, Field(max_length=2000)] = ""
+    due_date: date | None = None
+    assignee_id: int | None = None
+
+
+class TaskEditIn(ApiModel):
+    title: TaskTitle | None = None
+    description: Annotated[str | None, Field(max_length=2000)] = None
+    due_date: date | None = None
+
+
+class AssigneeIn(ApiModel):
+    assignee_id: int | None
+
+
+class StatusIn(ApiModel):
+    status: TaskStatus
+    comment: Annotated[str | None, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)] = None

@@ -38,3 +38,5 @@ export function formatDate(value: string, me: Me | null): string {
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.toLocaleDateString(LOCALES[me?.dateFormat ?? "AUTO"], { ...DATE_ORDER[me?.dateFormat ?? "AUTO"], timeZone: "UTC" });
 }
+
+export const STATUS_LABELS = { OPEN: "Open", IN_PROGRESS: "In progress", PENDING_REVIEW: "Pending review", DONE: "Done" } as const;

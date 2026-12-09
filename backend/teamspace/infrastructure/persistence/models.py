@@ -86,6 +86,27 @@ class Invite(models.Model):
         indexes = [models.Index(fields=["team", "expires_at"])]
 
 
+class Task(models.Model):
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="+")
+    title = models.CharField(max_length=120)
+    description = models.CharField(max_length=2000, default="", blank=True)
+    status = models.CharField(max_length=16)
+    created_by = models.ForeignKey(User, on_delete=models.RESTRICT, related_name="+")
+    assignee = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, related_name="+")
+    due_date = models.DateField(null=True)
+    review_comment = models.CharField(max_length=1000, null=True)
+    created_at = models.DateTimeField()
+    updated_at = models.DateTimeField()
+    completed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        db_table = "tasks"
+        indexes = [
+            models.Index(F("team"), F("status"), F("updated_at").desc(), name="tasks_team_status_updated"),
+            models.Index(fields=["assignee", "due_date"]),
+        ]
+
+
 class Channel(models.Model):
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="+")
     name = models.CharField(max_length=50)

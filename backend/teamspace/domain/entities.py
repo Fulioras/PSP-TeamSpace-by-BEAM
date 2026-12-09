@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 from .enums import (
     Availability,
@@ -8,6 +8,7 @@ from .enums import (
     MentionType,
     MessageType,
     Role,
+    TaskStatus,
     TimeFormat,
 )
 
@@ -90,6 +91,22 @@ class Invite:
     created_at: datetime
     expires_at: datetime
     revoked_at: datetime | None = None
+
+
+@dataclass(slots=True)
+class Task:
+    id: int | None
+    team_id: int
+    title: str
+    description: str
+    status: TaskStatus
+    created_by: UserRef
+    created_at: datetime
+    updated_at: datetime
+    assignee: UserRef | None = None
+    due_date: date | None = None
+    review_comment: str | None = None
+    completed_at: datetime | None = None
 
 
 @dataclass(slots=True)

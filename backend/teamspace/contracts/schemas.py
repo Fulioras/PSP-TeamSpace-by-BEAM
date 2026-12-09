@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, PlainSerializer
@@ -9,6 +9,7 @@ from ..domain.enums import (
     Availability,
     DateFormat,
     Role,
+    TaskStatus,
     TimeFormat,
 )
 
@@ -119,6 +120,21 @@ class InviteOut(ApiModel):
     created_at: Timestamp
     expires_at: Timestamp
     revoked_at: Timestamp | None
+
+
+class TaskOut(ApiModel):
+    id: int
+    team_id: int
+    title: str
+    description: str
+    status: TaskStatus
+    created_by: UserRefOut
+    assignee: UserRefOut | None
+    due_date: date | None
+    review_comment: str | None
+    created_at: Timestamp
+    updated_at: Timestamp
+    completed_at: Timestamp | None
 
 
 def user_ref_out(ref: e.UserRef | None) -> UserRefOut | None:

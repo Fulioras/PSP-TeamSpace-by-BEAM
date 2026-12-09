@@ -17,6 +17,7 @@ from .services.access import TeamAccessService
 from .services.auth import AuthService
 from .services.permissions import PermissionService
 from .services.system_messages import SystemMessageService
+from .services.tasks import TaskService
 from .services.teams import InviteService, MemberService, TeamService
 from .services.users import ProfileService
 
@@ -32,13 +33,13 @@ class Container:
         config = settings.TEAMSPACE
         uow, clock, names = repos.DjangoUnitOfWork(), self.clock, ProfanityNameFilter()
         users, tokens = repos.DjangoUserRepository(), repos.DjangoAuthTokenRepository()
-        teams, invites = repos.DjangoTeamRepository(), repos.DjangoInviteRepository()
+        teams, invites, tasks = repos.DjangoTeamRepository(), repos.DjangoInviteRepository(), repos.DjangoTaskRepository()
         channels, messages = repos.DjangoChannelRepository(), repos.DjangoMessageRepository()
         events = AfterCommitPublisher(self.broker)
 
         self.permissions = PermissionService(teams)
         system = SystemMessageService(channels, messages, events, clock)
-        access = TeamAccessService(teams, channels, events, clock)
+        access = TeamAccessService(teams, channels, tasks, events, clock)
         self.auth = AuthService(users, tokens, Argon2PasswordHasher(), JwtAccessTokenIssuer(config["JWT_SECRET"], clock),
                                 self.email, self.limiter, uow, clock, names, config["APP_URL"])
         self.profile = ProfileService(users, teams, events, uow, names)
@@ -46,6 +47,7 @@ class Container:
         self.members = MemberService(teams, users, access, self.permissions, system, events, self.email, uow, clock)
         self.invites = InviteService(teams, invites, users, channels, access, self.permissions, system, events,
                                      self.limiter, uow, clock)
+        self.tasks = TaskService(tasks, teams, users, self.permissions, system, events, uow, clock)
 
     @classmethod
     def from_settings(cls) -> "Container":

@@ -22,6 +22,12 @@ class TeamMemberAdmin(admin.ModelAdmin):
     list_filter = ("role",)
 
 
+@admin.register(models.Task)
+class TaskAdmin(admin.ModelAdmin):
+    list_display = ("id", "team", "title", "status", "assignee", "due_date")
+    list_filter = ("status",)
+
+
 @admin.register(models.Channel)
 class ChannelAdmin(admin.ModelAdmin):
     list_display = ("id", "team", "name", "type", "is_default")

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Query, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from ..container import Container
@@ -25,3 +25,5 @@ def current_user(container: Annotated[Container, Depends(get_container)],
 
 AppContainer = Annotated[Container, Depends(get_container)]
 CurrentUser = Annotated[User, Depends(current_user)]
+Limit = Annotated[int, Query(ge=1, le=50)]
+Cursor = Annotated[str | None, Query()]

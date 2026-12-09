@@ -10,12 +10,15 @@ from .entities import (
     Membership,
     Message,
     StoredToken,
+    Task,
     Team,
     TeamSummary,
     User,
     UserRef,
 )
-from .enums import Role
+from .enums import Role, TaskStatus
+
+SortKey = tuple[datetime, int]
 
 
 class Clock(Protocol):
@@ -99,6 +102,17 @@ class InviteRepository(Protocol):
     def find_by_code(self, code: str) -> Invite | None: ...
     def active(self, team_id: int, moment: datetime) -> list[Invite]: ...
     def revoke(self, invite_id: int, moment: datetime) -> None: ...
+
+
+class TaskRepository(Protocol):
+    def add(self, task: Task) -> Task: ...
+    def get(self, task_id: int) -> Task | None: ...
+    def get_for_update(self, task_id: int) -> Task | None: ...
+    def save(self, task: Task) -> None: ...
+    def delete(self, task_id: int) -> None: ...
+    def page(self, team_id: int, status: TaskStatus | None, assignee_id: int | None,
+             after: SortKey | None, limit: int) -> list[Task]: ...
+    def unfinished_assigned_to(self, team_id: int, user_id: int) -> list[Task]: ...
 
 
 class ChannelRepository(Protocol):

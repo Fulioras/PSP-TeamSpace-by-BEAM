@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./hooks/auth";
 import { CheckEmailPage, LoginPage, RegisterPage, VerifyEmailPage } from "./pages/AuthPages";
 import ProfilePage from "./pages/ProfilePage";
+import TaskBoardPage from "./pages/TaskBoardPage";
 import TeamLayout, { TeamHome } from "./pages/TeamLayout";
 import TeamSettingsPage from "./pages/TeamSettingsPage";
 import TeamsPage from "./pages/TeamsPage";
@@ -34,6 +35,7 @@ export default function App() {
         <Route path="profile" element={<ProfilePage />} />
         <Route path="teams/:teamId" element={<TeamLayout />}>
           <Route index element={<TeamHome />} />
+          <Route path="tasks" element={<TaskBoardPage />} />
           <Route path="settings" element={<TeamSettingsPage />} />
         </Route>
       </Route>
