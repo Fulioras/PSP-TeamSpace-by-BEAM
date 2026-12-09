@@ -125,5 +125,5 @@ After changing `openapi.yaml`, regenerate the client types with `npm run generat
 ## Notes
 
 - Presence and rate limiting are kept in memory per backend process. Run one backend process, or move them to Redis before scaling out.
-- The name blocklist in `teamspace/domain/rules/blocklist.txt` is a starter list.
+- Tags and display names are checked against the published word list of the `better-profanity` package (`ProfanityNameFilter` in `teamspace/infrastructure/adapters.py`).
 - The refresh token is returned in the body and also set as an httpOnly `SameSite=Strict` cookie scoped to `/api/v1/auth`. Set `COOKIE_SECURE=true` behind HTTPS.

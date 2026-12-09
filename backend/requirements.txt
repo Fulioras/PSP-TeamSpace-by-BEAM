@@ -8,3 +8,4 @@ redis>=5
 regex>=2024.9
 pydantic[email]>=2.8
 a2wsgi>=1.10
+better-profanity>=0.7

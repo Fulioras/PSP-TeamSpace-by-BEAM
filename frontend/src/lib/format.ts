@@ -1,0 +1,40 @@
+import type { Me } from "../api/client";
+
+const DATE_ORDER: Record<string, Intl.DateTimeFormatOptions> = {
+  AUTO: { dateStyle: "medium" },
+  DMY: { day: "2-digit", month: "2-digit", year: "numeric" },
+  MDY: { month: "2-digit", day: "2-digit", year: "numeric" },
+  YMD: { year: "numeric", month: "2-digit", day: "2-digit" },
+};
+
+const LOCALES: Record<string, string | undefined> = { AUTO: undefined, DMY: "en-GB", MDY: "en-US", YMD: "sv-SE" };
+
+function hourCycle(me: Me | null): Intl.DateTimeFormatOptions {
+  if (me?.timeFormat === "H24") return { hour12: false };
+  if (me?.timeFormat === "H12") return { hour12: true };
+  return {};
+}
+
+export function formatDateTime(value: string, me: Me | null): string {
+  const date = new Date(value);
+  const locale = LOCALES[me?.dateFormat ?? "AUTO"];
+  const timeZone = me?.timeZone ?? undefined;
+  const day = date.toLocaleDateString(locale, { ...DATE_ORDER[me?.dateFormat ?? "AUTO"], timeZone });
+  const time = date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", timeZone, ...hourCycle(me) });
+  return `${day} ${time}`;
+}
+
+export function formatTime(value: string, me: Me | null): string {
+  return new Date(value).toLocaleTimeString(LOCALES[me?.dateFormat ?? "AUTO"], {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: me?.timeZone ?? undefined,
+    ...hourCycle(me),
+  });
+}
+
+export function formatDate(value: string, me: Me | null): string {
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.toLocaleDateString(LOCALES[me?.dateFormat ?? "AUTO"], { ...DATE_ORDER[me?.dateFormat ?? "AUTO"], timeZone: "UTC" });
+}
