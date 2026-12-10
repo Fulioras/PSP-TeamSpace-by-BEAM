@@ -27,6 +27,8 @@ function useTaskMutation(teamId: number, onDone?: () => void) {
 
 function TaskForm({ teamId, task, members, onClose }: { teamId: number; task?: Task; members: Member[]; onClose: () => void }) {
   const client = useQueryClient();
+  const { isOwner } = useTeamContext();
+  const assignable = members.filter((m) => isOwner || m.role === "MEMBER");
   const [title, setTitle] = useState(task?.title ?? "");
   const [description, setDescription] = useState(task?.description ?? "");
   const [dueDate, setDueDate] = useState(task?.dueDate ?? "");
@@ -66,7 +68,7 @@ function TaskForm({ teamId, task, members, onClose }: { teamId: number; task?: T
           <Field label="Assignee (optional)">
             <select className="input" value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
               <option value="">Unassigned</option>
-              {members.map((m) => (
+              {assignable.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.displayName} (@{m.tag})
                 </option>

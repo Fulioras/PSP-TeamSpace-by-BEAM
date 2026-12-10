@@ -52,10 +52,10 @@ class ReadStateService:
             message = self._messages.get(message_id)
             if message is None or message.channel_id != channel.id:
                 raise errors.MessageNotFound()
-            state = self._read_states.get(user_id, channel.id)
+            state = self._read_states.lock(user_id, channel.id)
             if state is None:
                 self._read_states.ensure([user_id], channel.id, None, self._clock.now())
-                state = self._read_states.get(user_id, channel.id)
+                state = self._read_states.lock(user_id, channel.id)
             if state.last_read_message_id is None:
                 moved = message.created_at > state.last_read_at
             else:

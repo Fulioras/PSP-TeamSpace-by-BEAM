@@ -120,18 +120,22 @@ class MessageService:
         if (retry := self._limiter.retry_after(key, *SEND_LIMIT)) is not None:
             raise errors.TooManyRequests(retry_after=retry)
         self._limiter.hit(key, SEND_LIMIT[1])
-        with self._uow.atomic():
-            message = self._messages.add(Message(
-                id=None, channel_id=channel.id, type=MessageType.USER, author=self._users.get(user_id).ref,
-                content=text, created_at=self._clock.now(), client_message_id=client_message_id,
-                parent_id=parent.id if parent else None,
-            ))
-            pending = self._after_write(message, channel, membership, parent, set())
-            self._events.event(channel.group, "message.created", {
-                "channelId": channel.id, "message": self._messages.views([message], None)[0],
-                "clientMessageId": client_message_id,
-            })
-            self._notifications.notify(pending)
+        try:
+            with self._uow.atomic():
+                message = self._messages.add(Message(
+                    id=None, channel_id=channel.id, type=MessageType.USER, author=self._users.get(user_id).ref,
+                    content=text, created_at=self._clock.now(), client_message_id=client_message_id,
+                    parent_id=parent.id if parent else None,
+                ))
+                pending = self._after_write(message, channel, membership, parent, set())
+                self._events.event(channel.group, "message.created", {
+                    "channelId": channel.id, "message": self._messages.views([message], None)[0],
+                    "clientMessageId": client_message_id,
+                })
+                self._notifications.notify(pending)
+        except errors.DuplicateClientMessage:
+            existing = self._messages.find_by_client_id(user_id, client_message_id)
+            return self._messages.views([existing], user_id)[0], False
         return self._messages.views([message], user_id)[0], True
 
     def edit(self, user_id: int, message_id: int, content: str) -> MessageView:

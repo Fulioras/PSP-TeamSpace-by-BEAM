@@ -14,6 +14,7 @@ from ...contracts.schemas import (
     presence_out,
     team_out,
 )
+from ...domain.enums import Role
 from .. import requests as rq
 from ..deps import AppContainer, CurrentUser
 from ..params import InviteId, TeamId, UserId
@@ -66,7 +67,7 @@ def team_presence(team_id: TeamId, user: CurrentUser,
 def change_role(team_id: TeamId,
                 member_id: UserId, body: rq.RoleIn, user: CurrentUser,
                 c: AppContainer) -> MemberOut:
-    return member_out(c.members.change_role(user.id, team_id, member_id, body.role))
+    return member_out(c.members.change_role(user.id, team_id, member_id, Role(body.role)))
 
 
 @api.delete("/teams/{teamId}/members/{userId}", status_code=status.HTTP_204_NO_CONTENT)

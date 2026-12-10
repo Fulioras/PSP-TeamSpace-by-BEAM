@@ -41,6 +41,7 @@ function Composer({ channelId, replyTo, onCancelReply }: { channelId: number; re
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const lastTyping = useRef(0);
+  const pending = useRef<{ key: string; clientMessageId: string } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const mentionQuery = /(?:^|\s)@([A-Za-z0-9_.]{3,32})$/.exec(text)?.[1] ?? "";
   const { data: suggestions } = useQuery({
@@ -73,9 +74,12 @@ function Composer({ channelId, replyTo, onCancelReply }: { channelId: number; re
     input.current?.focus();
   };
 
-  const send = async (clientMessageId = crypto.randomUUID(), attempt = 0): Promise<void> => {
+  const send = async (attempt = 0): Promise<void> => {
     const content = text.trim();
     if (!content) return;
+    const key = JSON.stringify([channelId, replyTo?.id ?? null, content]);
+    if (pending.current?.key !== key) pending.current = { key, clientMessageId: crypto.randomUUID() };
+    const { clientMessageId } = pending.current;
     try {
       const message = await unwrap(
         api.POST("/channels/{channelId}/messages", { params: { path: { channelId } }, body: { content, clientMessageId, parentId: replyTo?.id ?? null } }),
@@ -86,6 +90,7 @@ function Composer({ channelId, replyTo, onCancelReply }: { channelId: number; re
         if (last.nextCursor) return data;
         return { ...data, pages: [...data.pages.slice(0, -1), { ...last, items: [...last.items, message] }] };
       });
+      pending.current = null;
       setText("");
       setError(null);
       lastTyping.current = 0;
@@ -93,8 +98,8 @@ function Composer({ channelId, replyTo, onCancelReply }: { channelId: number; re
     } catch (err) {
       if (err instanceof ApiError && err.status === 429 && attempt < 3) {
         setError("Sending too fast, retrying…");
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-        return send(clientMessageId, attempt + 1);
+        await new Promise((resolve) => setTimeout(resolve, (err.retryAfter ?? 2) * 1000));
+        return send(attempt + 1);
       }
       setError(errorMessage(err));
     }
@@ -165,7 +170,9 @@ export default function ChannelPage() {
   const [params, setParams] = useSearchParams();
   const aroundParam = params.get("around") ? Number(params.get("around")) : undefined;
   const { data: channels = [] } = useChannels(teamId);
-  const { data: unread = [], isFetched: unreadLoaded } = useUnread(teamId);
+  const { data: unread = [], isFetched, isFetching } = useUnread(teamId);
+  // Cached counts can predate messages that arrived while another page was open; wait for the refetch.
+  const unreadLoaded = isFetched && !isFetching;
   const channel = channels.find((c) => c.id === channelId);
 
   const [divider, setDivider] = useState<{ channelId: number; messageId: number | null } | null>(null);
@@ -185,7 +192,14 @@ export default function ChannelPage() {
   const [showPins, setShowPins] = useState(false);
   const [highlight, setHighlight] = useState<number | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(false);
+  const shownNewest = useRef<{ channelId: number; id: number } | null>(null);
   const lastRead = useRef(0);
+  const nearBottom = () => {
+    const el = scroller.current;
+    return !!el && el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+  };
 
   useEffect(() => {
     if (!aroundParam) return;
@@ -198,22 +212,48 @@ export default function ChannelPage() {
     const target = around ? document.getElementById(`message-${around}`) : null;
     if (target) target.scrollIntoView({ block: "center" });
     else bottom.current?.scrollIntoView();
-  }, [around, messages.isSuccess]);
+    atBottom.current = nearBottom();
+  }, [around, messages.isSuccess, channelId]);
 
   const newest = items[items.length - 1];
   useEffect(() => {
-    if (!newest || messages.hasNextPage) return;
-    bottom.current?.scrollIntoView({ behavior: "smooth" });
+    if (!newest || messages.hasNextPage) {
+      shownNewest.current = null;
+      return;
+    }
+    const previous = shownNewest.current;
+    shownNewest.current = { channelId, id: newest.id! };
+    const arrived = previous?.channelId === channelId && previous.id !== newest.id;
+    if (arrived && (atBottom.current || newest.author?.id === me.id)) {
+      atBottom.current = true;
+      bottom.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [newest, messages.hasNextPage, channelId, me.id]);
+
+  useEffect(() => {
+    const target = newest && !messages.hasNextPage ? document.getElementById(`message-${newest.id}`) : null;
+    if (!newest || !target) return;
+    let visible = false;
     const markRead = () => {
-      if (!document.hasFocus() || lastRead.current >= newest.id!) return;
+      if (!visible || !document.hasFocus() || lastRead.current >= newest.id!) return;
       lastRead.current = newest.id!;
       api
         .PATCH("/channels/{channelId}/read-state", { params: { path: { channelId } }, body: { lastReadMessageId: newest.id! } })
         .then(() => client.invalidateQueries({ queryKey: keys.unread(teamId) }));
     };
-    markRead();
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        visible = entry.isIntersecting;
+        markRead();
+      },
+      { root: scroller.current },
+    );
+    observer.observe(target);
     window.addEventListener("focus", markRead);
-    return () => window.removeEventListener("focus", markRead);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("focus", markRead);
+    };
   }, [newest, messages.hasNextPage, channelId, teamId, client]);
 
   useEffect(() => {
@@ -255,7 +295,7 @@ export default function ChannelPage() {
           📌 {latestPin.message?.author?.displayName ?? "System"}: {latestPin.message?.preview}
         </button>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto py-2">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto py-2" onScroll={() => (atBottom.current = nearBottom())}>
         {messages.hasPreviousPage && (
           <div className="text-center">
             <button className="btn-ghost text-xs" onClick={() => messages.fetchPreviousPage()} disabled={messages.isFetchingPreviousPage}>

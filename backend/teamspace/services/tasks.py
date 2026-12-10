@@ -100,9 +100,12 @@ class TaskService:
                 self._ensure_not_done(task)
                 if task.assignee is None:
                     return task
-                previous = task.assignee
+                previous, previous_status = task.assignee, task.status
                 task.assignee, task.status = None, TaskStatus.OPEN
-                return self._assigned(task, previous, user_id, f"@{actor.tag} unassigned the task “{task.title}”")
+                task = self._assigned(task, previous, user_id, f"@{actor.tag} unassigned the task “{task.title}”")
+                if previous_status is not TaskStatus.OPEN:
+                    self._notify(task, NotificationType.TASK_STATUS_CHANGED, user_id, [task.created_by.id, previous.id])
+                return task
             assignee = self._assignable(membership, task, assignee_id)
             self._ensure_not_done(task)
             if task.assignee and task.assignee.id == assignee.id:

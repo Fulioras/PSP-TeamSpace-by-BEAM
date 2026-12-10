@@ -3,6 +3,8 @@ from django.db import models
 from django.db.models import F, Q, UniqueConstraint
 from django.db.models.functions import Lower
 
+from . import lookups  # noqa: F401  (registers the ilike_contains lookup)
+
 
 class User(models.Model):
     email = models.CharField(max_length=254)

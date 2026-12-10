@@ -1,4 +1,4 @@
-import { refreshAccessToken, session } from "../api/client";
+import { refreshAccessToken, session, tokenExpiresWithin } from "../api/client";
 
 export type ServerEvent = { event: string; occurredAt: string; data: Record<string, any> };
 type Handler = (event: ServerEvent) => void;
@@ -49,7 +49,10 @@ export class RealtimeConnection {
     };
     socket.onclose = async (close) => {
       if (this.stopped || this.socket !== socket) return;
-      if (close.code === 4401 || close.code === 1006) await refreshAccessToken();
+      // A handshake rejected with HTTP 401 (expired token) also surfaces as 1006, so refresh then only if the token is stale.
+      const expired = close.code === 1006 && !!session.token && tokenExpiresWithin(session.token, 30);
+      if (close.code === 4401 || expired) await refreshAccessToken();
+      if (this.stopped || this.socket !== socket) return;
       this.scheduleReconnect();
     };
   }

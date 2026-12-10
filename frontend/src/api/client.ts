@@ -22,7 +22,13 @@ export type Availability = S["Availability"];
 export type AuthTokens = S["AuthTokens"];
 
 export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string, public body: Record<string, unknown> = {}) {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public body: Record<string, unknown> = {},
+    public retryAfter?: number,
+  ) {
     super(message);
   }
 }
@@ -47,6 +53,16 @@ export const session = {
   },
 };
 
+export function tokenExpiresWithin(token: string, seconds: number): boolean {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const { exp } = JSON.parse(atob(payload)) as { exp?: number };
+    return typeof exp === "number" && exp * 1000 - Date.now() < seconds * 1000;
+  } catch {
+    return true;
+  }
+}
+
 let refreshing: Promise<string | null> | null = null;
 
 export function refreshAccessToken(): Promise<string | null> {
@@ -56,12 +72,16 @@ export function refreshAccessToken(): Promise<string | null> {
     body: "{}",
     credentials: "same-origin",
   })
-    .then(async (response) => (response.ok ? ((await response.json()) as AuthTokens).accessToken ?? null : null))
-    .catch(() => null)
-    .then((token) => {
-      session.set(token);
-      return token;
+    .then(async (response) => {
+      if (response.ok) {
+        const token = ((await response.json()) as AuthTokens).accessToken ?? null;
+        session.set(token);
+        return token;
+      }
+      if ([400, 401, 403].includes(response.status)) session.set(null);
+      return null;
     })
+    .catch(() => null)
     .finally(() => {
       refreshing = null;
     });
@@ -98,7 +118,7 @@ export async function unwrap<T>(promise: Promise<Result<T>>): Promise<T> {
   const { data, error, response } = await promise;
   if (error !== undefined || !response.ok) {
     const body = (error as { error?: { code?: string; message?: string } & Record<string, unknown> })?.error ?? {};
-    throw new ApiError(response.status, body.code ?? "INTERNAL_ERROR", body.message ?? response.statusText, body);
+    throw new ApiError(response.status, body.code ?? "INTERNAL_ERROR", body.message ?? response.statusText, body, Number(response.headers.get("Retry-After")) || undefined);
   }
   return data as T;
 }

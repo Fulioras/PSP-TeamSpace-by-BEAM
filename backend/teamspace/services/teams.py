@@ -123,21 +123,24 @@ class MemberService:
             if user_id == actor_id:
                 raise errors.OwnerCannotLeave()
             self._target(team_id, user_id)
-            self._access.revoke(team_id, user_id)
+            released = self._access.revoke(team_id, user_id, actor_id)
             self._events.event(user_group(user_id), "member.removed", {"teamId": team_id, "teamName": team.name})
             self._events.event(team_group(team_id), "member.removed",
                                {"teamId": team_id, "userId": user_id, "removedBy": actor_id})
             self._system.post(team_id, f"@{self._users.get(user_id).tag} was removed from the team")
+            self._access.announce_released(team_id, released, actor_id, self._users.get(actor_id).tag)
 
     def leave(self, user_id: int, team_id: int) -> None:
         with self._uow.atomic():
             self._teams.lock(team_id)
             if self._permissions.membership(team_id, user_id).role is Role.OWNER:
                 raise errors.OwnerCannotLeave()
-            self._access.revoke(team_id, user_id)
+            released = self._access.revoke(team_id, user_id, user_id)
             self._events.event(team_group(team_id), "member.left",
                                {"teamId": team_id, "userId": user_id, "removedBy": None})
-            self._system.post(team_id, f"@{self._users.get(user_id).tag} left the team")
+            tag = self._users.get(user_id).tag
+            self._system.post(team_id, f"@{tag} left the team")
+            self._access.announce_released(team_id, released, user_id, tag)
 
     def transfer(self, actor_id: int, team_id: int, user_id: int) -> Team:
         with self._uow.atomic():
@@ -165,13 +168,14 @@ class MemberService:
 
     def _swap_owner(self, team: Team, new_owner_id: int, changed_by: int) -> Team:
         old_owner_id = team.owner_id
+        previous_role = self._teams.membership(team.id, new_owner_id).role
         self._teams.set_role(team.id, old_owner_id, Role.ADMIN)
         self._teams.set_role(team.id, new_owner_id, Role.OWNER)
         team.owner_id, team.updated_at = new_owner_id, self._clock.now()
         self._teams.save(team)
         self._system.post(team.id, f"@{self._users.get(new_owner_id).tag} is now the Owner of the team")
         self._role_changed(team.id, old_owner_id, Role.ADMIN, Role.OWNER, changed_by)
-        self._role_changed(team.id, new_owner_id, Role.OWNER, Role.ADMIN, changed_by)
+        self._role_changed(team.id, new_owner_id, Role.OWNER, previous_role, changed_by)
         return team
 
     def _role_changed(self, team_id: int, user_id: int, role: Role, previous: Role, changed_by: int) -> None:

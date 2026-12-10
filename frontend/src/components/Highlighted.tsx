@@ -1,4 +1,4 @@
-type Range = { start?: number; length?: number };
+type Range = { start?: number; length?: number; text?: string; className?: string };
 
 export default function Highlighted({ text, ranges, className = "bg-yellow-200" }: { text: string; ranges: Range[]; className?: string }) {
   const parts = [];
@@ -9,8 +9,8 @@ export default function Highlighted({ text, ranges, className = "bg-yellow-200" 
     if (start < cursor) continue;
     parts.push(text.slice(cursor, start));
     parts.push(
-      <mark key={index} className={`rounded px-0.5 ${className}`}>
-        {text.slice(start, end)}
+      <mark key={index} className={`rounded px-0.5 ${range.className ?? className}`}>
+        {range.text ?? text.slice(start, end)}
       </mark>,
     );
     cursor = end;

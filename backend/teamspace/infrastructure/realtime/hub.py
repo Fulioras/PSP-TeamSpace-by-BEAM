@@ -22,6 +22,8 @@ class Connection:
         self.websocket = websocket
         self.user_id = user_id
         self.groups: set[str] = set()
+        # Group changes that arrive while the connection's groups are still being read from the database.
+        self.pending: list[dict[str, Any]] | None = []
 
     async def send(self, text: str) -> None:
         try:
@@ -35,11 +37,22 @@ class ConnectionHub:
         self._groups: dict[str, set[Connection]] = defaultdict(set)
         self._by_user: dict[int, set[Connection]] = defaultdict(set)
 
-    def register(self, connection: Connection, groups: list[str]) -> bool:
+    def register(self, connection: Connection) -> bool:
+        """Registers a connection with no groups yet; call attach() once its groups are known."""
         first = not self._by_user[connection.user_id]
         self._by_user[connection.user_id].add(connection)
-        self._add(connection, groups)
         return first
+
+    def attach(self, connection: Connection, groups: list[str]) -> None:
+        """Applies the group snapshot, then replays changes dispatched since register().
+
+        The snapshot may have been read before a membership change committed; replaying its join, leave
+        and drop instructions on top keeps a removed user from staying in a group (spec 7.3).
+        """
+        self._add(connection, groups)
+        pending, connection.pending = connection.pending or [], None
+        for envelope in pending:
+            self._apply(connection, envelope)
 
     def unregister(self, connection: Connection) -> bool:
         for group in connection.groups:
@@ -60,17 +73,29 @@ class ConnectionHub:
             text = frame(envelope["event"], envelope["data"])
             targets = [c for c in self._groups.get(envelope["group"], ()) if c.user_id != envelope.get("excludeUser")]
             await asyncio.gather(*(connection.send(text) for connection in targets))
-        elif kind == "join":
+        elif kind in ("join", "leave"):
             for connection in list(self._by_user.get(envelope["userId"], ())):
-                self._add(connection, envelope["groups"])
-        elif kind == "leave":
-            for connection in list(self._by_user.get(envelope["userId"], ())):
-                for group in envelope["groups"]:
-                    self._groups[group].discard(connection)
-                    connection.groups.discard(group)
+                self._apply(connection, envelope)
         elif kind == "drop":
             for connection in self._groups.pop(envelope["group"], set()):
                 connection.groups.discard(envelope["group"])
+            for connections in self._by_user.values():
+                for connection in connections:
+                    if connection.pending is not None:
+                        connection.pending.append(envelope)
+
+    def _apply(self, connection: Connection, envelope: dict[str, Any]) -> None:
+        if connection.pending is not None:
+            connection.pending.append(envelope)
+        elif envelope["kind"] == "join":
+            self._add(connection, envelope["groups"])
+        elif envelope["kind"] == "leave":
+            for group in envelope["groups"]:
+                self._groups[group].discard(connection)
+                connection.groups.discard(group)
+        elif envelope["kind"] == "drop":
+            self._groups.get(envelope["group"], set()).discard(connection)
+            connection.groups.discard(envelope["group"])
 
     def _add(self, connection: Connection, groups: list[str]) -> None:
         for group in groups:

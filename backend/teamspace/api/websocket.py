@@ -17,7 +17,7 @@ from .errors import error_body
 
 api = APIRouter()
 MAX_FRAME = 4096
-TYPING_THROTTLE = 2.0
+TYPING_THROTTLE = 2
 OFFLINE_GRACE = 5.0
 TOKEN_EXPIRED = 4401
 ACTIONS = {"typing.start": ("typing.started", True), "typing.stop": ("typing.stopped", False)}
@@ -38,7 +38,6 @@ class RealtimeSession:
     def __init__(self, container: Container, connection: Connection) -> None:
         self._c = container
         self._connection = connection
-        self._last_typing: dict[int, float] = {}
 
     async def handle(self, raw: str) -> None:
         try:
@@ -56,17 +55,18 @@ class RealtimeSession:
             await self._error(exc.code if exc.status == 404 else "CHANNEL_NOT_FOUND", exc.message, action)
             return
         event, starting = ACTIONS[action]
-        now = time.monotonic()
         if starting:
-            if now - self._last_typing.get(channel_id, 0) < TYPING_THROTTLE:
+            # Throttled per user and channel, so several tabs or a typing.stop in between do not bypass it.
+            key = f"typing:{user.id}:{channel_id}"
+            if self._c.limiter.retry_after(key, 1, TYPING_THROTTLE) is not None:
                 return
-            self._last_typing[channel_id] = now
+            self._c.limiter.hit(key, TYPING_THROTTLE)
             data = {"channelId": channel_id, "user": to_jsonable(user)}
         else:
-            self._last_typing.pop(channel_id, None)
             data = {"channelId": channel_id, "userId": user.id}
-        self._c.broker.publish({"kind": "event", "group": channel_group(channel_id), "event": event, "data": data,
-                                "excludeUser": user.id})
+        envelope = {"kind": "event", "group": channel_group(channel_id), "event": event, "data": data,
+                    "excludeUser": user.id}
+        await asyncio.to_thread(self._c.broker.publish, envelope)
 
     async def _error(self, code: str, message: str, action: str | None) -> None:
         await self._connection.send(frame("connection.error", {"code": code, "message": message, "action": action}))
@@ -91,8 +91,12 @@ async def realtime(websocket: WebSocket) -> None:
         return
     await websocket.accept()
     connection = Connection(websocket, user.id)
-    groups = await _db(container.realtime.connect)(user.id)
-    first = container.hub.register(connection, groups)
+    first = container.hub.register(connection)
+    try:
+        container.hub.attach(connection, await _db(container.realtime.connect)(user.id))
+    except BaseException:
+        container.hub.unregister(connection)
+        raise
     await connection.send(frame("connection.ready", {"connectionId": connection.id, "userId": user.id}))
     if first:
         await _db(container.presence.publish_status)(user.id)

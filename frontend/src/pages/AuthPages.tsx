@@ -173,6 +173,7 @@ export function VerifyEmailPage() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState<unknown>(null);
+  const [email, setEmail] = useState("");
   const started = useRef(false);
 
   useEffect(() => {
@@ -191,7 +192,14 @@ export function VerifyEmailPage() {
     <AuthCard title="Confirming your email">
       {!error && <p className="text-sm text-slate-600">One moment…</p>}
       <ErrorText error={error} />
-      {expired && <p className="mt-2 text-sm text-slate-600">Log in to request a new link.</p>}
+      {expired && (
+        <div className="mt-3">
+          <Field label="Email to send a new link to">
+            <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+          <ResendButton email={email} />
+        </div>
+      )}
       {Boolean(error) && (
         <Link className="mt-4 inline-block text-sm text-indigo-600 hover:underline" to="/login">
           Go to login

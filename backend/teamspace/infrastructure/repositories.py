@@ -1,11 +1,13 @@
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from datetime import date, datetime
 
 from django.db import IntegrityError, transaction
 from django.db.models import Case, Count, IntegerField, Min, Q, Value, When
 from django.db.models.functions import Lower
 
+from ..domain import errors
 from ..domain.entities import (
     Channel,
     Invite,
@@ -47,6 +49,19 @@ from .persistence import models as m
 
 ROLE_ORDER = Case(When(role="OWNER", then=Value(0)), When(role="ADMIN", then=Value(1)), default=Value(2),
                   output_field=IntegerField())
+
+
+@contextmanager
+def _unique(conflicts: dict[str, type[errors.DomainError]]) -> Iterator[None]:
+    """Turns a lost race on a unique index into the same 409 the service's pre-check gives."""
+    try:
+        with transaction.atomic():
+            yield
+    except IntegrityError as exc:
+        constraint = getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None)
+        if constraint in conflicts:
+            raise conflicts[constraint]() from exc
+        raise
 
 
 def _ref(user: m.User | None) -> UserRef | None:
@@ -125,10 +140,11 @@ class DjangoUserRepository:
         return m.User.objects.filter(tag=tag).exists()
 
     def add(self, user: User) -> User:
-        row = m.User.objects.create(
-            email=user.email, tag=user.tag, display_name=user.display_name, password_hash=user.password_hash,
-            created_at=user.created_at,
-        )
+        with _unique({"users_email_lower_uniq": errors.EmailTaken, "users_tag_key": errors.TagTaken}):
+            row = m.User.objects.create(
+                email=user.email, tag=user.tag, display_name=user.display_name, password_hash=user.password_hash,
+                created_at=user.created_at,
+            )
         user.id = row.id
         return user
 
@@ -340,9 +356,10 @@ class DjangoTaskRepository:
 
 class DjangoChannelRepository:
     def add(self, channel: Channel) -> Channel:
-        row = m.Channel.objects.create(team_id=channel.team_id, name=channel.name, type=channel.type,
-                                       is_default=channel.is_default, created_at=channel.created_at,
-                                       created_by_id=channel.created_by_id)
+        with _unique({"channels_team_name_uniq": errors.ChannelNameTaken}):
+            row = m.Channel.objects.create(team_id=channel.team_id, name=channel.name, type=channel.type,
+                                           is_default=channel.is_default, created_at=channel.created_at,
+                                           created_by_id=channel.created_by_id)
         channel.id = row.id
         return channel
 
@@ -355,7 +372,8 @@ class DjangoChannelRepository:
         return _channel(row) if row else None
 
     def save(self, channel: Channel) -> None:
-        m.Channel.objects.filter(pk=channel.id).update(name=channel.name)
+        with _unique({"channels_team_name_uniq": errors.ChannelNameTaken}):
+            m.Channel.objects.filter(pk=channel.id).update(name=channel.name)
 
     def delete(self, channel_id: int) -> None:
         m.Channel.objects.filter(pk=channel_id).delete()
@@ -421,11 +439,12 @@ class DjangoChannelRepository:
 
 class DjangoMessageRepository:
     def add(self, message: Message) -> Message:
-        row = m.Message.objects.create(
-            channel_id=message.channel_id, type=message.type, author_id=message.author.id if message.author else None,
-            content=message.content, client_message_id=message.client_message_id, parent_id=message.parent_id,
-            created_at=message.created_at,
-        )
+        with _unique({"messages_client_id_uniq": errors.DuplicateClientMessage}):
+            row = m.Message.objects.create(
+                channel_id=message.channel_id, type=message.type, author_id=message.author.id if message.author else None,
+                content=message.content, client_message_id=message.client_message_id, parent_id=message.parent_id,
+                created_at=message.created_at,
+            )
         message.id = row.id
         return message
 
@@ -512,7 +531,7 @@ class DjangoMessageRepository:
 
     def search(self, channel_ids: list[int], query: str, after: SortKey | None, limit: int) -> list[Message]:
         rows = _messages_qs().filter(channel_id__in=channel_ids, type=MessageType.USER, deleted_at__isnull=True,
-                                     content__icontains=query)
+                                     content__ilike_contains=query)
         if after:
             rows = rows.filter(Q(created_at__lt=after[0]) | Q(created_at=after[0], id__lt=after[1]))
         return [_message(row) for row in rows.order_by("-created_at", "-id")[:limit]]
@@ -622,6 +641,10 @@ class DjangoReadStateRepository:
 
     def get(self, user_id: int, channel_id: int) -> ReadState | None:
         row = m.ReadState.objects.filter(user_id=user_id, channel_id=channel_id).first()
+        return ReadState(row.user_id, row.channel_id, row.last_read_message_id, row.last_read_at) if row else None
+
+    def lock(self, user_id: int, channel_id: int) -> ReadState | None:
+        row = m.ReadState.objects.select_for_update().filter(user_id=user_id, channel_id=channel_id).first()
         return ReadState(row.user_id, row.channel_id, row.last_read_message_id, row.last_read_at) if row else None
 
     def save(self, state: ReadState, moment: datetime) -> None:

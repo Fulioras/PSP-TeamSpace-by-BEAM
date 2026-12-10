@@ -65,6 +65,44 @@ python manage.py migrate
 uvicorn teamspace.asgi:app --reload --ws-ping-interval 15 --ws-ping-timeout 15
 ```
 
+On Windows, the activate script is in `.venv/Scripts/` instead of `.venv/bin/`, so use these commands instead.
+
+Git Bash, first time only:
+
+```bash
+cd backend
+python -m venv .venv
+. .venv/Scripts/activate
+pip install -r requirements-dev.txt
+```
+
+Git Bash, every time:
+
+```bash
+cd backend
+. .venv/Scripts/activate
+python manage.py migrate
+uvicorn teamspace.asgi:app --reload --ws-ping-interval 15 --ws-ping-timeout 15
+```
+
+PowerShell, first time only:
+
+```powershell
+cd backend
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt
+```
+
+PowerShell, every time:
+
+```powershell
+cd backend
+.venv\Scripts\Activate.ps1
+python manage.py migrate
+uvicorn teamspace.asgi:app --reload --ws-ping-interval 15 --ws-ping-timeout 15
+```
+
 `migrate` is safe to run every time. It prints `No migrations to apply` when the database is already up to date.
 
 ### 3. Start the frontend

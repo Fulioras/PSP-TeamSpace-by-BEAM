@@ -16,6 +16,7 @@ from django.core.wsgi import get_wsgi_application  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 
 from .api.errors import install_error_handlers  # noqa: E402
+from .api.log_redaction import install_token_redaction  # noqa: E402
 from .api.routers import auth, channels, social, tasks, teams  # noqa: E402
 from .api.websocket import api as websocket_api  # noqa: E402
 from .container import Container  # noqa: E402
@@ -35,6 +36,7 @@ async def _cleanup_forever(container: Container) -> None:
 
 
 def create_app(container: Container | None = None, *, background_jobs: bool = True) -> FastAPI:
+    install_token_redaction()
     container = container or Container.from_settings()
 
     @contextlib.asynccontextmanager

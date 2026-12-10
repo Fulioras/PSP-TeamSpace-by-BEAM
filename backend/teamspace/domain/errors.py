@@ -43,6 +43,8 @@ PinNotFound = _error("PinNotFound", 404, "PIN_NOT_FOUND", "Pin not found.")
 NotificationNotFound = _error("NotificationNotFound", 404, "NOTIFICATION_NOT_FOUND", "Notification not found.")
 EmailTaken = _error("EmailTaken", 409, "EMAIL_TAKEN", "Email is already registered.")
 TagTaken = _error("TagTaken", 409, "TAG_TAKEN", "Tag is already taken.")
+# Internal: a concurrent request with the same clientMessageId won; the service answers with that message.
+DuplicateClientMessage = _error("DuplicateClientMessage", 409, "DUPLICATE_CLIENT_MESSAGE", "Message was already sent.")
 AlreadyMember = _error("AlreadyMember", 409, "ALREADY_MEMBER", "You are already a member of this team.")
 OwnerCannotLeave = _error("OwnerCannotLeave", 409, "OWNER_CANNOT_LEAVE", "Transfer ownership first.")
 TargetNotAdmin = _error("TargetNotAdmin", 409, "TARGET_NOT_ADMIN", "Ownership can only go to an Admin.")

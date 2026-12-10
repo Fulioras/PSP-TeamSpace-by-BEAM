@@ -49,6 +49,8 @@ class ReactionService:
     def users(self, user_id: int, message_id: int, raw_emoji: str, cursor: str | None, limit: int) -> Page[UserRef]:
         emoji = normalize_emoji(raw_emoji)
         message, _, _ = self._permissions.viewable_message(message_id, user_id)
+        if message.is_deleted:
+            return Page([], None)
         after = decode_cursor(cursor, kinds=(int,))[0] if cursor else None
         rows = self._reactions.users(message.id, emoji, after, limit + 1)
         items = rows[:limit]

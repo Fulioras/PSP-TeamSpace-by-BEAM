@@ -98,7 +98,11 @@ class ChannelService:
                 raise errors.ChannelProtected()
             payload = {"channelId": channel.id, "teamId": channel.team_id}
             self._events.event(channel.group, "channel.deleted", payload)
-            self._events.event(team_group(channel.team_id), "channel.deleted", payload)
+            if channel.type is ChannelType.PRIVATE:
+                # Managers see private channels they are not in (team settings), but other members must not learn of them.
+                for member in self._teams.members(channel.team_id):
+                    if member.role.is_manager:
+                        self._events.event(user_group(member.user.id), "channel.deleted", payload)
             self._events.drop(channel.group)
             self._channels.delete(channel.id)
 

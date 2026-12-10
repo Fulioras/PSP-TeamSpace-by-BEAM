@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { api, errorMessage, unwrap, type Me, type Message } from "../api/client";
+import { api, errorMessage, unwrap, type Me, type Message, type ReactionSummary } from "../api/client";
 import { keys, type MessagePages } from "../hooks/queries";
 import { formatDateTime } from "../lib/format";
 import Highlighted from "./Highlighted";
@@ -20,6 +20,34 @@ type Props = {
 function replaceInCache(pages: MessagePages | undefined, message: Message): MessagePages | undefined {
   if (!pages) return pages;
   return { ...pages, pages: pages.pages.map((p) => ({ ...p, items: p.items.map((m) => (m.id === message.id ? message : m)) })) };
+}
+
+function ReactionChip({ messageId, reaction, onToggle }: { messageId: number; reaction: ReactionSummary; onToggle: () => void }) {
+  const [hovered, setHovered] = useState(false);
+  const [requested, setRequested] = useState(false);
+  const emoji = reaction.emoji!;
+  const { data } = useQuery({
+    queryKey: ["reaction-users", messageId, emoji, reaction.count],
+    enabled: requested,
+    queryFn: () => unwrap(api.GET("/messages/{messageId}/reactions/{emoji}/users", { params: { path: { messageId, emoji } } })),
+  });
+  const users = data?.items ?? [];
+  const more = (reaction.count ?? 0) - users.length;
+  return (
+    <span className="relative" onMouseEnter={() => { setHovered(true); setRequested(true); }} onMouseLeave={() => setHovered(false)}>
+      <button
+        className={`rounded-full border px-2 text-sm ${reaction.reactedByMe ? "border-indigo-400 bg-indigo-50" : "border-slate-200 bg-white"}`}
+        onClick={onToggle}
+      >
+        {emoji} {reaction.count}
+      </button>
+      {hovered && (
+        <span className="absolute bottom-full left-0 z-20 mb-1 whitespace-nowrap rounded bg-slate-800 px-2 py-0.5 text-xs text-white">
+          {data ? `${users.map((u) => u.displayName).join(", ")}${more > 0 ? ` and ${more} more` : ""}` : "Loading…"}
+        </span>
+      )}
+    </span>
+  );
 }
 
 export default function MessageItem({ message, me, isManager, highlighted, onReply, onOpenOriginal }: Props) {
@@ -82,7 +110,12 @@ export default function MessageItem({ message, me, isManager, highlighted, onRep
     );
   }
 
-  const mentionRanges = (message.mentions ?? []).flatMap((m) => m.ranges ?? []);
+  const mentionRanges = (message.mentions ?? []).flatMap((m) => {
+    const strong = m.type === "CHANNEL" || m.userId === me.id;
+    const className = strong ? "bg-amber-200 font-semibold text-amber-900" : "bg-indigo-100 text-indigo-800";
+    const text = m.type === "USER" && m.tag ? `@${m.tag}` : undefined;
+    return (m.ranges ?? []).map((range) => ({ ...range, text, className }));
+  });
   const mentionsMe = (message.mentions ?? []).some((m) => m.type === "CHANNEL" || m.userId === me.id);
   const canDelete = !message.isDeleted && (isMine || isManager);
   const canEdit = !message.isDeleted && isMine && (message.editCount ?? 0) < 5;
@@ -126,19 +159,13 @@ export default function MessageItem({ message, me, isManager, highlighted, onRep
           </div>
         ) : (
           <p className="whitespace-pre-wrap break-words text-sm">
-            <Highlighted text={message.content ?? ""} ranges={mentionRanges} className="bg-indigo-100 text-indigo-800" />
+            <Highlighted text={message.content ?? ""} ranges={mentionRanges} />
           </p>
         )}
         {!message.isDeleted && (message.reactions ?? []).length > 0 && (
           <div className="mt-1 flex flex-wrap gap-1">
             {message.reactions!.map((r) => (
-              <button
-                key={r.emoji}
-                className={`rounded-full border px-2 text-sm ${r.reactedByMe ? "border-indigo-400 bg-indigo-50" : "border-slate-200 bg-white"}`}
-                onClick={() => react.mutate({ emoji: r.emoji!, mine: !!r.reactedByMe })}
-              >
-                {r.emoji} {r.count}
-              </button>
+              <ReactionChip key={r.emoji} messageId={messageId} reaction={r} onToggle={() => react.mutate({ emoji: r.emoji!, mine: !!r.reactedByMe })} />
             ))}
           </div>
         )}

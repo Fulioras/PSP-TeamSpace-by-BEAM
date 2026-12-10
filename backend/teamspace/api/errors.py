@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -6,6 +8,8 @@ from starlette.exceptions import HTTPException
 
 from ..contracts.serialize import to_jsonable
 from ..domain.errors import DomainError
+
+logger = logging.getLogger("teamspace")
 
 STATUS_CODES = {401: "UNAUTHORIZED", 403: "FORBIDDEN", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED", 429: "TOO_MANY_REQUESTS"}
 
@@ -36,5 +40,6 @@ def install_error_handlers(app: FastAPI) -> None:
         return JSONResponse(error_body(code, str(exc.detail)), exc.status_code)
 
     @app.exception_handler(Exception)
-    async def internal_error(_: Request, __: Exception) -> JSONResponse:
+    async def internal_error(request: Request, exc: Exception) -> JSONResponse:
+        logger.error("Unhandled error in %s %s", request.method, request.url.path, exc_info=exc)
         return JSONResponse(error_body("INTERNAL_ERROR", "Something went wrong."), 500)

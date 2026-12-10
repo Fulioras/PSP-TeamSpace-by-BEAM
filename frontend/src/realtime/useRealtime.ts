@@ -1,6 +1,6 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { Message, Task } from "../api/client";
 import { useAuth } from "../hooks/auth";
 import { keys, type MessagePages } from "../hooks/queries";
@@ -11,11 +11,9 @@ function updateMessages(client: QueryClient, channelId: number, update: (pages: 
   client.setQueriesData<MessagePages>({ queryKey: ["messages", channelId] }, (data) => (data ? update(data) : data));
 }
 
-function upsertMessage(pages: MessagePages, message: Message): MessagePages {
+function appendMessage(pages: MessagePages, message: Message): MessagePages {
   const exists = pages.pages.some((page) => page.items.some((m) => m.id === message.id));
-  if (exists) {
-    return { ...pages, pages: pages.pages.map((page) => ({ ...page, items: page.items.map((m) => (m.id === message.id ? message : m)) })) };
-  }
+  if (exists) return patchMessage(pages, message.id!, () => message);
   const last = pages.pages[pages.pages.length - 1];
   if (!last || last.nextCursor) return pages;
   return { ...pages, pages: [...pages.pages.slice(0, -1), { ...last, items: [...last.items, message] }] };
@@ -27,11 +25,21 @@ function patchMessage(pages: MessagePages, id: number, patch: (m: Message) => Me
 
 export function useRealtime() {
   const client = useQueryClient();
-  const { user } = useAuth();
+  const userId = useAuth().user?.id;
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const route = useRef({ navigate, pathname });
+  useEffect(() => {
+    route.current = { navigate, pathname };
+  });
 
   useEffect(() => {
-    if (!user) return;
+    if (userId === undefined) return;
+    const viewing = (path: string) => route.current.pathname === path || route.current.pathname.startsWith(`${path}/`);
+    const closeTeam = (teamId: number, notice: string) => {
+      client.invalidateQueries({ queryKey: keys.teams });
+      if (viewing(`/teams/${teamId}`)) route.current.navigate("/", { state: { notice } });
+    };
     realtime.start();
     const unsubscribe = realtime.subscribe((event: ServerEvent) => {
       const data = event.data;
@@ -43,19 +51,19 @@ export function useRealtime() {
           );
           break;
         case "message.created":
-          updateMessages(client, data.channelId, (pages) => upsertMessage(pages, data.message));
+          updateMessages(client, data.channelId, (pages) => appendMessage(pages, data.message));
           if (data.message.author) typingStore.stop(data.channelId, data.message.author.id);
           client.invalidateQueries({ queryKey: ["unread"] });
           break;
         case "message.updated":
         case "message.deleted":
-          updateMessages(client, data.channelId, (pages) => upsertMessage(pages, data.message));
+          updateMessages(client, data.channelId, (pages) => patchMessage(pages, data.message.id, () => data.message));
           break;
         case "reaction.added":
         case "reaction.removed":
           updateMessages(client, data.channelId, (pages) =>
             patchMessage(pages, data.messageId, (message) => {
-              const mine = data.user.id === user.id;
+              const mine = data.user.id === userId;
               const others = (message.reactions ?? []).filter((r) => r.emoji !== data.emoji);
               const current = (message.reactions ?? []).find((r) => r.emoji === data.emoji);
               if (data.count === 0) return { ...message, reactions: others };
@@ -76,7 +84,7 @@ export function useRealtime() {
           );
           break;
         case "typing.started":
-          if (data.user.id !== user.id) typingStore.start(data.channelId, data.user);
+          if (data.user.id !== userId) typingStore.start(data.channelId, data.user);
           break;
         case "typing.stopped":
           typingStore.stop(data.channelId, data.userId);
@@ -91,6 +99,9 @@ export function useRealtime() {
         case "channel.left":
           client.invalidateQueries({ queryKey: ["channels"] });
           client.invalidateQueries({ queryKey: ["unread"] });
+          if ((event.event === "channel.deleted" || event.event === "channel.left") && viewing(`/teams/${teamId}/channels/${data.channelId}`)) {
+            route.current.navigate(`/teams/${teamId}`, { replace: true });
+          }
           break;
         case "member.joined":
         case "member.left":
@@ -102,8 +113,7 @@ export function useRealtime() {
           break;
         case "member.removed":
           if (data.teamName) {
-            client.invalidateQueries({ queryKey: keys.teams });
-            navigate("/", { state: { notice: `You were removed from ${data.teamName}` } });
+            closeTeam(data.teamId, `You were removed from ${data.teamName}`);
           } else {
             client.invalidateQueries({ queryKey: ["members"] });
           }
@@ -113,8 +123,7 @@ export function useRealtime() {
           client.invalidateQueries({ queryKey: keys.teams });
           break;
         case "team.deleted":
-          client.invalidateQueries({ queryKey: keys.teams });
-          navigate("/", { state: { notice: "The team was deleted" } });
+          closeTeam(data.teamId, "The team was deleted");
           break;
         case "task.created":
         case "task.updated":
@@ -138,5 +147,5 @@ export function useRealtime() {
       unsubscribe();
       realtime.stop();
     };
-  }, [client, user, navigate]);
+  }, [client, userId]);
 }

@@ -1,18 +1,32 @@
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import EmailStr, Field, StringConstraints
+from email_validator import EmailNotValidError, validate_email
+from pydantic import AfterValidator, Field, StringConstraints
 
 from ..contracts.schemas import ApiModel
-from ..domain.enums import Availability, ChannelType, DateFormat, Role, TaskStatus, TimeFormat
+from ..domain.enums import Availability, ChannelType, DateFormat, TaskStatus, TimeFormat
 
 TeamName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
 TaskTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
+def _valid_email(value: str) -> str:
+    """Validates like EmailStr but keeps the address as entered (spec 5.2), only trimmed."""
+    value = value.strip()
+    try:
+        validate_email(value, check_deliverability=False)
+    except EmailNotValidError as exc:
+        raise ValueError("value is not a valid email address") from exc
+    return value
+
+
+Email = Annotated[str, Field(max_length=254), AfterValidator(_valid_email)]
+
+
 class RegisterIn(ApiModel):
-    email: Annotated[EmailStr, Field(max_length=254)]
+    email: Email
     tag: Annotated[str, Field(min_length=3, max_length=32)]
     display_name: str | None = Field(default=None, max_length=64)
     password: Annotated[str, Field(min_length=8, max_length=128)]
@@ -55,7 +69,7 @@ class TeamIn(ApiModel):
 
 
 class RoleIn(ApiModel):
-    role: Role
+    role: Literal["ADMIN", "MEMBER"]  # promote / demote only; ownership moves through transfer or claim
 
 
 class UserIdIn(ApiModel):
@@ -99,13 +113,13 @@ class ChannelRenameIn(ApiModel):
 
 
 class MessageIn(ApiModel):
-    content: Annotated[str, Field(min_length=1, max_length=4000)]
+    content: str
     client_message_id: Annotated[str, Field(min_length=1, max_length=64)]
     parent_id: int | None = None
 
 
 class MessageEditIn(ApiModel):
-    content: Annotated[str, Field(min_length=1, max_length=4000)]
+    content: str
 
 
 class EmojiIn(ApiModel):

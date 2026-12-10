@@ -106,9 +106,20 @@ class MemoryRateLimiter:
         return hits
 
 
+LOOKALIKES = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s"})
+# Spec 2.1 also checks inside a name. Doing that with the whole word list would block names like
+# "michelle" (hell), "hello" or "scrap", so only words that almost never occur innocently are matched inside.
+EMBEDDED_WORDS = ("fuck", "fuk", "shit", "cunt", "bitch", "nigg", "faggot", "whore", "slut", "twat", "pussy",
+                  "porn", "dildo")
+
+
 class ProfanityNameFilter:
-    def __init__(self, words: Iterable[str] | None = None) -> None:
+    def __init__(self, words: Iterable[str] | None = None, embedded: Iterable[str] = EMBEDDED_WORDS) -> None:
         self._profanity = Profanity(list(words) if words is not None else None)
+        self._embedded = tuple(embedded)
 
     def is_allowed(self, name: str) -> bool:
-        return not self._profanity.contains_profanity(name)
+        if self._profanity.contains_profanity(name):
+            return False
+        letters = "".join(char for char in name.lower().translate(LOOKALIKES) if char.isalpha())
+        return not any(word in letters for word in self._embedded)
