@@ -65,3 +65,8 @@ class TaskChange(StrEnum):
     EDITED = "EDITED"
     ASSIGNED = "ASSIGNED"
     STATUS_CHANGED = "STATUS_CHANGED"
+
+
+class DevicePlatform(StrEnum):
+    ANDROID = "ANDROID"
+    IOS = "IOS"

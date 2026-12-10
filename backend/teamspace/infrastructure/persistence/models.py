@@ -230,3 +230,15 @@ class Notification(models.Model):
             models.Index(fields=["user", "team"], condition=Q(is_read=False), name="notifications_unread"),
         ]
         constraints = [UniqueConstraint(fields=["user", "message"], name="notifications_user_message_uniq")]
+
+
+class DeviceToken(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="+")
+    platform = models.CharField(max_length=8)
+    token = models.CharField(max_length=512, unique=True)
+    created_at = models.DateTimeField()
+    last_seen_at = models.DateTimeField()
+
+    class Meta:
+        db_table = "device_tokens"
+        indexes = [models.Index(fields=["user"], name="device_tokens_user")]

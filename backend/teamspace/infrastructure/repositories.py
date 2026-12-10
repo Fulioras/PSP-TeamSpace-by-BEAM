@@ -10,6 +10,7 @@ from django.db.models.functions import Lower
 from ..domain import errors
 from ..domain.entities import (
     Channel,
+    Device,
     Invite,
     Member,
     Membership,
@@ -36,6 +37,7 @@ from ..domain.enums import (
     Availability,
     ChannelType,
     DateFormat,
+    DevicePlatform,
     MentionType,
     MessageType,
     NotificationType,
@@ -670,3 +672,31 @@ class DjangoReadStateRepository:
             result.append(UnreadChannel(state.channel_id, unread.count(), state.last_read_message_id,
                                         state.last_read_at, first))
         return result
+
+
+def _device(row: m.DeviceToken) -> Device:
+    return Device(row.id, row.user_id, DevicePlatform(row.platform), row.token, row.created_at)
+
+
+class DjangoDeviceRepository:
+    def upsert(self, user_id: int, platform: DevicePlatform, token: str, moment: datetime) -> tuple[Device, bool]:
+        row, created = m.DeviceToken.objects.select_for_update().get_or_create(
+            token=token, defaults={"user_id": user_id, "platform": platform, "created_at": moment,
+                                   "last_seen_at": moment})
+        if not created:
+            row.user_id, row.platform, row.last_seen_at = user_id, platform, moment
+            row.save(update_fields=["user", "platform", "last_seen_at"])
+        return _device(row), created
+
+    def get(self, device_id: int) -> Device | None:
+        row = m.DeviceToken.objects.filter(pk=device_id).first()
+        return _device(row) if row else None
+
+    def delete(self, device_id: int) -> None:
+        m.DeviceToken.objects.filter(pk=device_id).delete()
+
+    def delete_token(self, token: str) -> None:
+        m.DeviceToken.objects.filter(token=token).delete()
+
+    def for_users(self, user_ids: Iterable[int]) -> list[Device]:
+        return [_device(row) for row in m.DeviceToken.objects.filter(user_id__in=list(user_ids)).order_by("id")]

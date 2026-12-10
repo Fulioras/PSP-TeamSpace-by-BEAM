@@ -5,6 +5,7 @@ from fastapi import Cookie, Query, Request, Response, status
 
 from ...contracts.schemas import (
     AuthTokensOut,
+    DeviceOut,
     LoginResultOut,
     MeOut,
     RegisteredOut,
@@ -15,6 +16,7 @@ from ...contracts.schemas import (
 from ...services.auth import REFRESH_TTL, Session
 from .. import requests as rq
 from ..deps import AppContainer, CurrentUser
+from ..params import DeviceId
 from ..routing import router
 
 api = router("Auth and users")
@@ -72,6 +74,7 @@ def refresh(body: rq.RefreshIn, response: Response, c: AppContainer,
 def logout(body: rq.LogoutIn, user: CurrentUser, response: Response, c: AppContainer,
            cookie: RefreshCookie = None) -> Response:
     c.auth.logout(user.id, body.refresh_token or cookie)
+    c.devices.forget(user.id, body.device_id)
     response.status_code = status.HTTP_204_NO_CONTENT
     response.delete_cookie(COOKIE, path=COOKIE_PATH)
     return response
@@ -95,3 +98,17 @@ def update_me(body: rq.ProfileIn, user: CurrentUser, c: AppContainer) -> MeOut:
 @api.patch("/users/me/preferences", response_model=MeOut)
 def update_preferences(body: rq.PreferencesIn, user: CurrentUser, c: AppContainer) -> MeOut:
     return me_out(c.profile.update_preferences(user, body.model_dump(exclude_unset=True)))
+
+
+@api.post("/devices", status_code=status.HTTP_201_CREATED, response_model=DeviceOut,
+          responses={200: {"model": DeviceOut, "description": "Token was already registered"}})
+def register_device(body: rq.DeviceIn, user: CurrentUser, response: Response, c: AppContainer) -> DeviceOut:
+    device, created = c.devices.register(user.id, body.platform, body.token)
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return DeviceOut.model_validate(device)
+
+
+@api.delete("/devices/{deviceId}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_device(device_id: DeviceId, user: CurrentUser, c: AppContainer) -> None:
+    c.devices.delete(user.id, device_id)

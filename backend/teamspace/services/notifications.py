@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from ..domain import errors
 from ..domain.entities import NewNotification, NotificationItem, Page
@@ -9,23 +10,31 @@ from ..domain.ports import ChannelRepository, Clock, EventPublisher, Notificatio
 from ..domain.rules.cursor import decode_cursor, encode_cursor
 from .permissions import PermissionService
 
+if TYPE_CHECKING:
+    from .push import PushNotificationService
+
 
 class NotificationService:
     def __init__(self, notifications: NotificationRepository, channels: ChannelRepository,
-                 permissions: PermissionService, events: EventPublisher, uow: UnitOfWork, clock: Clock) -> None:
+                 permissions: PermissionService, events: EventPublisher, uow: UnitOfWork, clock: Clock,
+                 push: PushNotificationService | None = None) -> None:
         self._notifications = notifications
         self._channels = channels
         self._permissions = permissions
         self._events = events
         self._uow = uow
         self._clock = clock
+        self._push = push
 
     def notify(self, notifications: list[NewNotification]) -> None:
-        for item in self._notifications.add_many(notifications):
+        created = self._notifications.add_many(notifications)
+        for item in created:
             unread = self._notifications.unread_count(item.user_id, item.team_id, self._visible(item.team_id, item.user_id))
             self._events.event(user_group(item.user_id), "notification.created", {
                 "notification": item, "teamId": item.team_id, "unreadCount": unread,
             })
+        if self._push is not None:
+            self._push.push(created)
 
     def notified_user_ids(self, message_id: int) -> set[int]:
         return self._notifications.notified_user_ids(message_id)

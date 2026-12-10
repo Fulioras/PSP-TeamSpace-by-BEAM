@@ -40,3 +40,9 @@ class MessageAdmin(admin.ModelAdmin):
 
 
 admin.site.register([models.Invite, models.Notification, models.ReadState, models.Reaction, models.Mention])
+
+
+@admin.register(models.DeviceToken)
+class DeviceTokenAdmin(admin.ModelAdmin):
+    list_display = ("id", "user", "platform", "created_at", "last_seen_at")
+    exclude = ("token",)

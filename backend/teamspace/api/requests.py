@@ -5,7 +5,7 @@ from email_validator import EmailNotValidError, validate_email
 from pydantic import AfterValidator, Field, StringConstraints
 
 from ..contracts.schemas import ApiModel
-from ..domain.enums import Availability, ChannelType, DateFormat, TaskStatus, TimeFormat
+from ..domain.enums import Availability, ChannelType, DateFormat, DevicePlatform, TaskStatus, TimeFormat
 
 TeamName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
 ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
@@ -51,6 +51,11 @@ class RefreshIn(ApiModel):
 
 class LogoutIn(RefreshIn):
     device_id: int | None = None
+
+
+class DeviceIn(ApiModel):
+    platform: DevicePlatform
+    token: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
 
 
 class ProfileIn(ApiModel):

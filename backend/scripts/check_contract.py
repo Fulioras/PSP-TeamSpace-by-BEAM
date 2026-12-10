@@ -10,7 +10,7 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 from teamspace.main import create_app  # noqa: E402
 
 METHODS = {"get", "post", "patch", "put", "delete"}
-EXCLUDED = {"/devices", "/devices/{deviceId}"}
+EXCLUDED: set[str] = set()
 
 
 def operations(paths: dict, prefix: str = "") -> set[tuple[str, str]]:

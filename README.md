@@ -126,6 +126,7 @@ Local development does not read `.env`. The backend uses environment variables w
 | `DEBUG` | `true` (the Django admin is at `/admin` only when this is on) |
 | `REDIS_URL` | empty, which uses an in-process event broker (fine for one process) |
 | `EMAIL_BACKEND` | `console`, so verification emails are printed in the backend terminal |
+| `PUSH_BACKEND` | `console`, so mobile push notifications are only logged. `expo` delivers them through the Expo push service (FCM for Android, APNs for iOS); `EXPO_ACCESS_TOKEN` is optional |
 | `CORS_ORIGINS` | empty: CORS is off, because nginx and the Vite proxy serve the client and the API from one origin. Set a comma-separated list (e.g. `https://app.example.com`) only when the client runs on another origin of the same site; the refresh cookie is `SameSite=Strict`, so a different site cannot refresh sessions |
 
 To change one, export it before running the backend, for example `export POSTGRES_PORT=5433`.

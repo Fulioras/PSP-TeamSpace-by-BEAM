@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from django.conf import settings
@@ -6,11 +7,14 @@ from .infrastructure import repositories as repos
 from .infrastructure.adapters import (
     Argon2PasswordHasher,
     ConsoleEmailSender,
+    ConsolePushSender,
+    ExpoPushSender,
     JwtAccessTokenIssuer,
     MemoryRateLimiter,
     ProfanityNameFilter,
     SmtpEmailSender,
     SystemClock,
+    run_in_thread,
 )
 from .infrastructure.realtime.broker import AfterCommitPublisher, MemoryBroker, RedisBroker
 from .infrastructure.realtime.hub import ConnectionHub
@@ -20,6 +24,7 @@ from .services.channels import ChannelService
 from .services.messages import MentionService, MessageService, PinService
 from .services.notifications import NotificationService
 from .services.permissions import PermissionService
+from .services.push import DeviceService, PushNotificationService
 from .services.reactions import ReactionService
 from .services.system_messages import SystemMessageService
 from .services.tasks import TaskService
@@ -35,6 +40,9 @@ class Container:
     hub: ConnectionHub = field(default_factory=ConnectionHub)
     limiter: MemoryRateLimiter = field(default_factory=MemoryRateLimiter)
     clock: SystemClock = field(default_factory=SystemClock)
+    push_sender: object = field(default_factory=ConsolePushSender)
+    # Runs push delivery after commit; tests pass a function that runs the job at once.
+    background: Callable[[Callable[[], None]], None] | None = None
 
     def __post_init__(self) -> None:
         config = settings.TEAMSPACE
@@ -43,12 +51,16 @@ class Container:
         teams, invites, tasks = repos.DjangoTeamRepository(), repos.DjangoInviteRepository(), repos.DjangoTaskRepository()
         channels, messages = repos.DjangoChannelRepository(), repos.DjangoMessageRepository()
         reactions, notifications = repos.DjangoReactionRepository(), repos.DjangoNotificationRepository()
-        read_states = repos.DjangoReadStateRepository()
+        read_states, devices = repos.DjangoReadStateRepository(), repos.DjangoDeviceRepository()
         events = AfterCommitPublisher(self.broker)
 
         self.permissions = PermissionService(teams, channels, messages)
         system = SystemMessageService(channels, messages, events, clock)
-        self.notifications = NotificationService(notifications, channels, self.permissions, events, uow, clock)
+        self.devices = DeviceService(devices, uow, clock)
+        self.push = PushNotificationService(devices, teams, channels, self.hub, self.push_sender, uow,
+                                            self.background or run_in_thread)
+        self.notifications = NotificationService(notifications, channels, self.permissions, events, uow, clock,
+                                                 self.push)
         access = TeamAccessService(teams, channels, messages, read_states, notifications, tasks, system,
                                    self.notifications, events, clock)
         self.auth = AuthService(users, tokens, Argon2PasswordHasher(), JwtAccessTokenIssuer(config["JWT_SECRET"], clock),
@@ -79,4 +91,5 @@ class Container:
         else:
             email = ConsoleEmailSender()
         broker = RedisBroker(config["REDIS_URL"]) if config["REDIS_URL"] else MemoryBroker()
-        return cls(email=email, broker=broker)
+        push = ExpoPushSender(config["EXPO_ACCESS_TOKEN"]) if config["PUSH_BACKEND"] == "expo" else ConsolePushSender()
+        return cls(email=email, broker=broker, push_sender=push)

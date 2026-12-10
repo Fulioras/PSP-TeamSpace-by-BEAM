@@ -1,19 +1,23 @@
+import json
 import logging
 import smtplib
 import threading
 import time
+import urllib.error
+import urllib.request
 from collections import defaultdict, deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
 from typing import Any
 
 import jwt
 from better_profanity import Profanity
+from django.db import close_old_connections
 from pwdlib import PasswordHash
 
 from ..domain import errors
-from ..domain.entities import User
+from ..domain.entities import Device, PushMessage, User
 
 logger = logging.getLogger("teamspace")
 ACCESS_TTL = timedelta(minutes=15)
@@ -83,6 +87,65 @@ class SmtpEmailSender:
                 smtp.send_message(message)
         except (smtplib.SMTPException, OSError):
             logger.exception("Sending email to %s failed", to)
+
+
+def run_in_thread(job: Callable[[], None]) -> None:
+    """Runs slow after-commit work (push delivery) without delaying the HTTP response."""
+    def target() -> None:
+        try:
+            job()
+        except Exception:
+            logger.exception("Background job failed")
+        finally:
+            close_old_connections()
+
+    threading.Thread(target=target, daemon=True).start()
+
+
+class ConsolePushSender:
+    """Development push sender: logs the push instead of delivering it."""
+
+    def __init__(self) -> None:
+        self.outbox: list[tuple[str, PushMessage]] = []
+        self.invalid: set[str] = set()
+
+    def send(self, devices: list[Device], message: PushMessage) -> list[str]:
+        for device in devices:
+            self.outbox.append((device.token, message))
+            logger.warning("Push to device %s (%s): %s - %s", device.id, device.platform, message.title, message.body)
+        return [device.token for device in devices if device.token in self.invalid]
+
+
+class ExpoPushSender:
+    """Sends pushes through the Expo push service, which delivers them with FCM (Android) and APNs (iOS).
+
+    The mobile app registers Expo push tokens (ExponentPushToken[...]); a ticket with DeviceNotRegistered means
+    the app was uninstalled or the token expired, so the caller deletes that DeviceToken row (spec 2.13).
+    """
+
+    URL = "https://exp.host/--/api/v2/push/send"
+
+    def __init__(self, access_token: str = "", timeout: float = 10) -> None:
+        self._access_token = access_token
+        self._timeout = timeout
+
+    def send(self, devices: list[Device], message: PushMessage) -> list[str]:
+        if not devices:
+            return []
+        payload = [{"to": device.token, "title": message.title, "body": message.body, "data": message.data,
+                    "sound": "default", "channelId": "default"} for device in devices]
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self._access_token:
+            headers["Authorization"] = f"Bearer {self._access_token}"
+        request = urllib.request.Request(self.URL, data=json.dumps(payload).encode(), headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(request, timeout=self._timeout) as response:
+                tickets = json.loads(response.read()).get("data", [])
+        except (urllib.error.URLError, OSError, ValueError):
+            logger.exception("Sending push notifications failed")
+            return []
+        return [device.token for device, ticket in zip(devices, tickets, strict=False)
+                if ticket.get("status") == "error" and ticket.get("details", {}).get("error") == "DeviceNotRegistered"]
 
 
 class MemoryRateLimiter:

@@ -74,6 +74,9 @@ TEAMSPACE = {
     "SMTP_USER": os.environ.get("SMTP_USER", ""),
     "SMTP_PASSWORD": os.environ.get("SMTP_PASSWORD", ""),
     "EMAIL_FROM": os.environ.get("EMAIL_FROM", "TeamSpace <beamteamspace@gmail.com>"),
+    # "console" logs pushes; "expo" delivers them through the Expo push service (FCM for Android, APNs for iOS).
+    "PUSH_BACKEND": os.environ.get("PUSH_BACKEND", "console"),
+    "EXPO_ACCESS_TOKEN": os.environ.get("EXPO_ACCESS_TOKEN", ""),
     "COOKIE_SECURE": os.environ.get("COOKIE_SECURE", "false").lower() == "true",
     # Origins allowed to call the API from a browser on another origin. Empty by default: nginx (Docker) and
     # the Vite proxy (local development) serve the client and the API from one origin.

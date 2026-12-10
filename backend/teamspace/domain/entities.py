@@ -5,6 +5,7 @@ from .enums import (
     Availability,
     ChannelType,
     DateFormat,
+    DevicePlatform,
     MentionType,
     MessageType,
     NotificationType,
@@ -265,3 +266,20 @@ class Page[T]:
 class PresenceEntry:
     user: UserRef
     availability: Availability | None
+
+
+@dataclass(slots=True)
+class Device:
+    id: int
+    user_id: int
+    platform: DevicePlatform
+    token: str
+    created_at: datetime
+
+
+@dataclass(slots=True)
+class PushMessage:
+    """One push notification: built from a Notification row, so the bell and the push show the same event."""
+    title: str
+    body: str
+    data: dict[str, int | str]

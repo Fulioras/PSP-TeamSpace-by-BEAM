@@ -9,6 +9,7 @@ from ..domain.enums import (
     Availability,
     ChannelType,
     DateFormat,
+    DevicePlatform,
     MentionType,
     MessageType,
     NotificationType,
@@ -231,6 +232,12 @@ class NotificationOut(ApiModel):
     task_status: TaskStatus | None
     preview: str | None
     is_read: bool
+    created_at: Timestamp
+
+
+class DeviceOut(ApiModel):
+    id: int
+    platform: DevicePlatform
     created_at: Timestamp
 
 

@@ -5,6 +5,7 @@ from typing import Any, Protocol
 
 from .entities import (
     Channel,
+    Device,
     Invite,
     Member,
     Membership,
@@ -13,6 +14,7 @@ from .entities import (
     NewNotification,
     NotificationItem,
     Pin,
+    PushMessage,
     ReadState,
     StoredToken,
     Task,
@@ -23,7 +25,7 @@ from .entities import (
     User,
     UserRef,
 )
-from .enums import MentionType, Role, TaskStatus
+from .enums import DevicePlatform, MentionType, Role, TaskStatus
 
 SortKey = tuple[datetime, int]
 
@@ -49,6 +51,11 @@ class AccessTokenIssuer(Protocol):
 
 class EmailSender(Protocol):
     def send(self, to: str, subject: str, body: str) -> None: ...
+
+
+class PushSender(Protocol):
+    def send(self, devices: list[Device], message: PushMessage) -> list[str]:
+        """Delivers one push to every device (FCM / APNs); returns the tokens the service reported invalid."""
 
 
 class RateLimiter(Protocol):
@@ -199,3 +206,12 @@ class ReadStateRepository(Protocol):
     def save(self, state: ReadState, moment: datetime) -> None: ...
     def delete(self, user_id: int, channel_ids: Iterable[int]) -> None: ...
     def unread(self, user_id: int, channel_ids: list[int]) -> list[UnreadChannel]: ...
+
+
+class DeviceRepository(Protocol):
+    def upsert(self, user_id: int, platform: DevicePlatform, token: str, moment: datetime) -> tuple[Device, bool]:
+        """Registers the token for the user (moving it from another user); True when a new row was created."""
+    def get(self, device_id: int) -> Device | None: ...
+    def delete(self, device_id: int) -> None: ...
+    def delete_token(self, token: str) -> None: ...
+    def for_users(self, user_ids: Iterable[int]) -> list[Device]: ...
