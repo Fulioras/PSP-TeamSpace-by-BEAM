@@ -5,8 +5,10 @@ import CheckEmailScreen from "../screens/auth/CheckEmailScreen";
 import LoginScreen from "../screens/auth/LoginScreen";
 import RegisterScreen from "../screens/auth/RegisterScreen";
 import VerifyEmailScreen from "../screens/auth/VerifyEmailScreen";
+import ChannelScreen from "../screens/channel/ChannelScreen";
 import TeamScreen from "../screens/team/TeamScreen";
 import TeamsScreen from "../screens/TeamsScreen";
+import { useRealtime } from "../realtime/useRealtime";
 import type { RootStackParamList } from "./types";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -30,10 +32,16 @@ export default function RootNavigator() {
       </Stack.Navigator>
     );
   }
+  return <SignedIn />;
+}
+
+function SignedIn() {
+  useRealtime();
   return (
     <Stack.Navigator>
       <Stack.Screen name="Teams" component={TeamsScreen} options={{ title: "Your teams" }} />
       <Stack.Screen name="Team" component={TeamScreen} />
+      <Stack.Screen name="Channel" component={ChannelScreen} />
     </Stack.Navigator>
   );
 }
