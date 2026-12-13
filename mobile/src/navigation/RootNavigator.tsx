@@ -5,7 +5,10 @@ import CheckEmailScreen from "../screens/auth/CheckEmailScreen";
 import LoginScreen from "../screens/auth/LoginScreen";
 import RegisterScreen from "../screens/auth/RegisterScreen";
 import VerifyEmailScreen from "../screens/auth/VerifyEmailScreen";
+import ChannelInfoScreen from "../screens/channel/ChannelInfoScreen";
 import ChannelScreen from "../screens/channel/ChannelScreen";
+import CreateChannelScreen from "../screens/channel/CreateChannelScreen";
+import SearchScreen from "../screens/SearchScreen";
 import TeamScreen from "../screens/team/TeamScreen";
 import TeamsScreen from "../screens/TeamsScreen";
 import { useRealtime } from "../realtime/useRealtime";
@@ -42,6 +45,9 @@ function SignedIn() {
       <Stack.Screen name="Teams" component={TeamsScreen} options={{ title: "Your teams" }} />
       <Stack.Screen name="Team" component={TeamScreen} />
       <Stack.Screen name="Channel" component={ChannelScreen} />
+      <Stack.Screen name="ChannelInfo" component={ChannelInfoScreen} options={{ title: "Channel details" }} />
+      <Stack.Screen name="CreateChannel" component={CreateChannelScreen} options={{ title: "New channel", presentation: "modal" }} />
+      <Stack.Screen name="Search" component={SearchScreen} options={{ title: "Search" }} />
     </Stack.Navigator>
   );
 }

@@ -1,19 +1,22 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AppState, FlatList, StyleSheet, Text, View } from "react-native";
+import { Alert, AppState, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { api, type Message } from "../../api/client";
+import { api, errorMessage, unwrap, type Message } from "../../api/client";
 import { useMe } from "../../auth/AuthProvider";
 import MessageItem from "../../components/MessageItem";
-import { Button, colors, ErrorText, Hint } from "../../components/ui";
-import { keys, useChannels, useMessages, useUnread } from "../../hooks/queries";
-import { dayOf, formatDay } from "../../lib/format";
+import { Button, Caption, colors, ErrorText, Hint, Sheet, SheetAction } from "../../components/ui";
+import { keys, useChannels, useMessages, usePins, useUnread } from "../../hooks/queries";
+import { useTeamAccess } from "../../hooks/team";
+import { dayOf, formatDateTime, formatDay } from "../../lib/format";
 import type { ScreenProps } from "../../navigation/types";
+import { applyMessageChange, patchMessage, updateMessages } from "../../realtime/messages";
 import { useTyping } from "../../realtime/typing";
 import { channelLabel } from "../team/ChannelsTab";
 import Composer from "./Composer";
 
 const HIGHLIGHT_MS = 2000;
+const QUICK_EMOJI = ["👍", "❤️", "😂", "🎉", "😮", "👀"];
 const GROUP_MS = 5 * 60_000;
 
 /** Whether a message continues the previous one's block, so the author is not repeated. */
@@ -53,13 +56,89 @@ export default function ChannelScreen({ navigation, route }: ScreenProps<"Channe
   const messages = useMessages(channelId, divider === undefined && !aroundParam ? undefined : around);
   const items = useMemo(() => messages.data?.pages.flatMap((page) => page.items) ?? [], [messages.data]);
   const typing = useTyping(channelId);
+  const { isManager } = useTeamAccess(teamId);
+  const { data: pins } = usePins(channelId);
   const [highlight, setHighlight] = useState<number | null>(null);
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const [actionsFor, setActionsFor] = useState<Message | null>(null);
+  const [showPins, setShowPins] = useState(false);
   const list = useRef<FlatList<Row>>(null);
+  // Scroll to the message the channel was opened around (notification, search, quote, NEW divider).
+  const scrolledTo = useRef<number | null>(null);
   const lastRead = useRef(0);
 
   useLayoutEffect(() => {
-    navigation.setOptions({ title: channel ? channelLabel(channel) : "Channel" });
-  }, [navigation, channel]);
+    navigation.setOptions({
+      title: channel ? channelLabel(channel) : "Channel",
+      headerRight: () => (
+        <View style={{ flexDirection: "row", gap: 14 }}>
+          <Pressable onPress={() => setShowPins(true)} hitSlop={8} accessibilityLabel={`Pinned (${pins?.pinnedCount ?? 0})`}>
+            <Text style={{ fontSize: 16 }}>📌 {pins?.pinnedCount ?? 0}</Text>
+          </Pressable>
+          <Pressable onPress={() => navigation.navigate("ChannelInfo", { teamId, channelId })} hitSlop={8} accessibilityLabel="Channel details">
+            <Text style={{ fontSize: 18 }}>ⓘ</Text>
+          </Pressable>
+        </View>
+      ),
+    });
+  }, [navigation, channel, pins?.pinnedCount, teamId, channelId]);
+
+  // Spec 2.9: tapping a quote opens the timeline around the original and highlights it.
+  const openOriginal = useCallback(
+    (messageId: number) => {
+      setShowPins(false);
+      scrolledTo.current = null;
+      navigation.setParams({ around: messageId });
+    },
+    [navigation],
+  );
+
+  const toggleReaction = useCallback(
+    (message: Message, emoji: string, mine: boolean) => {
+      const messageId = message.id!;
+      // Spec 2.10: POST when reactedByMe is false, DELETE when true; the server never toggles.
+      const request = mine
+        ? unwrap(api.DELETE("/messages/{messageId}/reactions/{emoji}", { params: { path: { messageId, emoji } } }))
+        : unwrap(api.POST("/messages/{messageId}/reactions", { params: { path: { messageId } }, body: { emoji } }));
+      request
+        .then((result) => updateMessages(client, channelId, (pages) => patchMessage(pages, messageId, (m) => ({ ...m, reactions: result.reactions ?? [] }))))
+        .catch((error) => Alert.alert("Reaction failed", errorMessage(error)));
+    },
+    [client, channelId],
+  );
+
+  const remove = (message: Message) => {
+    Alert.alert("Delete message?", "Everyone in the channel will see \"Message deleted\".", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () =>
+          unwrap(api.DELETE("/messages/{messageId}", { params: { path: { messageId: message.id! } } }))
+            .then((deleted) => updateMessages(client, channelId, (pages) => applyMessageChange(pages, deleted)))
+            .catch((error) => Alert.alert("Delete failed", errorMessage(error))),
+      },
+    ]);
+  };
+
+  const togglePin = (message: Message) => {
+    const messageId = message.id!;
+    const request = message.isPinned
+      ? unwrap(api.DELETE("/channels/{channelId}/pins/{messageId}", { params: { path: { channelId, messageId } } }))
+      : unwrap(api.POST("/channels/{channelId}/pins", { params: { path: { channelId } }, body: { messageId } }));
+    request
+      .then(() => {
+        updateMessages(client, channelId, (pages) => patchMessage(pages, messageId, (m) => ({ ...m, isPinned: !message.isPinned })));
+        client.invalidateQueries({ queryKey: keys.pins(channelId) });
+      })
+      .catch((error) => Alert.alert("Pin failed", errorMessage(error)));
+  };
+
+  const act = (run: () => void) => {
+    setActionsFor(null);
+    run();
+  };
 
   useEffect(() => {
     if (!aroundParam) return;
@@ -80,8 +159,7 @@ export default function ChannelScreen({ navigation, route }: ScreenProps<"Channe
     return result.reverse();
   }, [items, divider, me]);
 
-  // Scroll to the message the channel was opened around (notification, search, NEW divider).
-  const scrolledTo = useRef<number | null>(null);
+
   useEffect(() => {
     if (!around || scrolledTo.current === around) return;
     const index = rows.findIndex((row) => row.message.id === around);
@@ -134,10 +212,18 @@ export default function ChannelScreen({ navigation, route }: ScreenProps<"Channe
             <View style={[styles.line, { backgroundColor: colors.danger }]} />
           </View>
         )}
-        <MessageItem message={item.message} me={me} highlighted={highlight === item.message.id} compact={item.compact} onLongPress={() => undefined} />
+        <MessageItem
+          message={item.message}
+          me={me}
+          highlighted={highlight === item.message.id}
+          compact={item.compact}
+          onLongPress={setActionsFor}
+          onToggleReaction={toggleReaction}
+          onOpenOriginal={openOriginal}
+        />
       </View>
     ),
-    [highlight, me],
+    [highlight, me, toggleReaction, openOriginal],
   );
 
   return (
@@ -173,12 +259,81 @@ export default function ChannelScreen({ navigation, route }: ScreenProps<"Channe
       <Text style={styles.typing} numberOfLines={1}>
         {typing.length > 0 ? `${typing.map((t) => t.displayName).join(", ")} ${typing.length > 1 ? "are" : "is"} typing…` : " "}
       </Text>
-      <Composer channelId={channelId} placeholder={channel ? `Message ${channelLabel(channel)}` : "Message"} />
+      <Composer
+        channelId={channelId}
+        placeholder={channel ? `Message ${channelLabel(channel)}` : "Message"}
+        replyTo={replyTo}
+        onCancelReply={() => setReplyTo(null)}
+        editing={editing}
+        onDoneEditing={() => setEditing(null)}
+      />
+      <MessageActions
+        message={actionsFor}
+        mine={actionsFor?.author?.id === me.id}
+        isManager={isManager}
+        onClose={() => setActionsFor(null)}
+        onReact={(emoji) => actionsFor && act(() => toggleReaction(actionsFor, emoji, !!actionsFor.reactions?.find((r) => r.emoji === emoji)?.reactedByMe))}
+        onReply={() => actionsFor && act(() => { setEditing(null); setReplyTo(actionsFor); })}
+        onEdit={() => actionsFor && act(() => { setReplyTo(null); setEditing(actionsFor); })}
+        onDelete={() => actionsFor && act(() => remove(actionsFor))}
+        onPin={() => actionsFor && act(() => togglePin(actionsFor))}
+      />
+      <Sheet visible={showPins} title={`Pinned (${pins?.pinnedCount ?? 0})`} onClose={() => setShowPins(false)}>
+        {pins && !pins.items?.length ? <Hint>No pinned messages.</Hint> : null}
+        {(pins?.items ?? []).map((pin) => (
+          <Pressable key={pin.message?.id} style={styles.pin} onPress={() => openOriginal(pin.message!.id!)}>
+            <Text style={{ fontWeight: "700" }}>{pin.message?.author?.displayName ?? "System"}</Text>
+            <Text numberOfLines={3}>{pin.message?.preview}</Text>
+            <Caption>
+              Pinned by {pin.pinnedBy?.displayName} · {formatDateTime(pin.pinnedAt!, me)}
+            </Caption>
+          </Pressable>
+        ))}
+      </Sheet>
     </SafeAreaView>
   );
 }
 
+type ActionsProps = {
+  message: Message | null;
+  mine: boolean;
+  isManager: boolean;
+  onClose: () => void;
+  onReact: (emoji: string) => void;
+  onReply: () => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onPin: () => void;
+};
+
+/** Long-press menu of a message (spec 2.6.2: the mobile app uses press and hold instead of hover). */
+function MessageActions({ message, mine, isManager, onClose, onReact, onReply, onEdit, onDelete, onPin }: ActionsProps) {
+  const live = !!message && !message.isDeleted;
+  const user = message?.type === "USER";
+  return (
+    <Sheet visible={!!message} onClose={onClose}>
+      {live && (
+        <View style={styles.emojiRow}>
+          {QUICK_EMOJI.map((emoji) => (
+            <Pressable key={emoji} onPress={() => onReact(emoji)} style={styles.emoji} accessibilityLabel={`React with ${emoji}`}>
+              <Text style={{ fontSize: 26 }}>{emoji}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {live && <SheetAction label="Reply" onPress={onReply} />}
+      {live && user && mine && (message.editCount ?? 0) < 5 && <SheetAction label="Edit" onPress={onEdit} />}
+      {live && isManager && <SheetAction label={message.isPinned ? "Unpin" : "Pin"} onPress={onPin} />}
+      {live && user && (mine || isManager) && <SheetAction label="Delete" danger onPress={onDelete} />}
+      {!live && <Hint>This message was deleted.</Hint>}
+    </Sheet>
+  );
+}
+
 const styles = StyleSheet.create({
+  emojiRow: { flexDirection: "row", justifyContent: "space-between", marginBottom: 8 },
+  emoji: { padding: 6 },
+  pin: { paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, gap: 2 },
   separator: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, marginVertical: 8 },
   line: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.lineStrong },
   separatorText: { fontSize: 12, fontWeight: "600", color: colors.muted },
