@@ -8,8 +8,9 @@ import type { ScreenProps } from "../../navigation/types";
 import ChannelsTab from "./ChannelsTab";
 import InboxTab from "./InboxTab";
 import PeopleTab from "./PeopleTab";
+import TasksTab from "./TasksTab";
 
-export type TeamTabParamList = { Channels: undefined; Inbox: undefined; People: undefined };
+export type TeamTabParamList = { Channels: undefined; Tasks: undefined; Inbox: undefined; People: undefined };
 
 const Tab = createBottomTabNavigator<TeamTabParamList>();
 
@@ -42,6 +43,9 @@ export default function TeamScreen({ navigation, route }: ScreenProps<"Team">) {
     <Tab.Navigator screenOptions={{ headerShown: false, tabBarActiveTintColor: colors.accent }}>
       <Tab.Screen name="Channels" options={{ tabBarIcon: ({ color }) => <TabIcon symbol="#" color={color} /> }}>
         {() => <ChannelsTab teamId={teamId} />}
+      </Tab.Screen>
+      <Tab.Screen name="Tasks" options={{ title: "Tasks", tabBarIcon: ({ color }) => <TabIcon symbol="✓" color={color} /> }}>
+        {() => <TasksTab teamId={teamId} />}
       </Tab.Screen>
       <Tab.Screen
         name="Inbox"

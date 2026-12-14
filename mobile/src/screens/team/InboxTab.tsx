@@ -30,7 +30,7 @@ export default function InboxTab({ teamId }: { teamId: number }) {
     }
     const target = notificationTarget(teamId, item);
     if (target?.screen === "Channel") navigation.navigate("Channel", target.params);
-    else if (target?.screen === "Task") navigation.navigate("Team", { teamId });
+    else if (target?.screen === "Task") navigation.navigate("Task", target.params);
   };
 
   const unread = notifications.data?.unreadCount ?? 0;

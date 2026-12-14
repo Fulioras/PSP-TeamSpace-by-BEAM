@@ -8,9 +8,14 @@ import VerifyEmailScreen from "../screens/auth/VerifyEmailScreen";
 import ChannelInfoScreen from "../screens/channel/ChannelInfoScreen";
 import ChannelScreen from "../screens/channel/ChannelScreen";
 import CreateChannelScreen from "../screens/channel/CreateChannelScreen";
+import CalendarScreen from "../screens/CalendarScreen";
+import ProfileScreen from "../screens/ProfileScreen";
 import SearchScreen from "../screens/SearchScreen";
+import TaskFormScreen from "../screens/task/TaskFormScreen";
+import TaskScreen from "../screens/task/TaskScreen";
 import TeamScreen from "../screens/team/TeamScreen";
 import TeamsScreen from "../screens/TeamsScreen";
+import { usePushNotifications } from "../push/push";
 import { useRealtime } from "../realtime/useRealtime";
 import type { RootStackParamList } from "./types";
 
@@ -40,6 +45,7 @@ export default function RootNavigator() {
 
 function SignedIn() {
   useRealtime();
+  usePushNotifications();
   return (
     <Stack.Navigator>
       <Stack.Screen name="Teams" component={TeamsScreen} options={{ title: "Your teams" }} />
@@ -48,6 +54,14 @@ function SignedIn() {
       <Stack.Screen name="ChannelInfo" component={ChannelInfoScreen} options={{ title: "Channel details" }} />
       <Stack.Screen name="CreateChannel" component={CreateChannelScreen} options={{ title: "New channel", presentation: "modal" }} />
       <Stack.Screen name="Search" component={SearchScreen} options={{ title: "Search" }} />
+      <Stack.Screen name="Task" component={TaskScreen} options={{ title: "Task" }} />
+      <Stack.Screen
+        name="TaskForm"
+        component={TaskFormScreen}
+        options={({ route }) => ({ title: route.params.taskId ? "Edit task" : "New task", presentation: "modal" })}
+      />
+      <Stack.Screen name="Calendar" component={CalendarScreen} options={{ title: "My calendar" }} />
+      <Stack.Screen name="Profile" component={ProfileScreen} options={{ title: "Profile" }} />
     </Stack.Navigator>
   );
 }

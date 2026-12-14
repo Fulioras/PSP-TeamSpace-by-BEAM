@@ -1,9 +1,10 @@
 # TeamSpace
 
-Team workspace with channels, real-time messaging, task boards and a calendar. Web client only; mobile features (devices, push) are out of scope.
+Team workspace with channels, real-time messaging, task boards and a calendar, with a web client and a native mobile app (Android and iOS) with push notifications.
 
 - `backend/` FastAPI app using the Django ORM, migrations and admin, PostgreSQL, Redis pub/sub
 - `frontend/` React 19 + Vite + TypeScript + Tailwind, TanStack Query, typed client generated from `openapi.yaml`
+- `mobile/` React Native (Expo) + TypeScript app for Android and iOS, see [mobile/README.md](mobile/README.md)
 - `openapi.yaml` the API contract (`/api/v1`)
 
 ## Run everything with Docker
@@ -157,6 +158,9 @@ python scripts/check_contract.py ../openapi.yaml
 cd ../frontend
 npm run typecheck
 npm run build
+
+cd ../mobile
+npm run typecheck
 ```
 
 After changing `openapi.yaml`, regenerate the client types with `npm run generate:api`.

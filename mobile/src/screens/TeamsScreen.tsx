@@ -16,7 +16,7 @@ function normalizeCode(code: string): string {
 
 export default function TeamsScreen({ navigation, route }: ScreenProps<"Teams">) {
   const client = useQueryClient();
-  const { user, signOut } = useAuth();
+  const { user } = useAuth();
   const teams = useTeams();
   const [sheet, setSheet] = useState<"create" | "join" | null>(null);
   const [name, setName] = useState("");
@@ -24,9 +24,14 @@ export default function TeamsScreen({ navigation, route }: ScreenProps<"Teams">)
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerRight: () => <Button title="Log out" variant="ghost" small onPress={() => void signOut()} />,
+      headerRight: () => (
+        <Row style={{ gap: 4 }}>
+          <Button title="Calendar" variant="ghost" small onPress={() => navigation.navigate("Calendar")} />
+          <Button title="Profile" variant="ghost" small onPress={() => navigation.navigate("Profile")} />
+        </Row>
+      ),
     });
-  }, [navigation, signOut]);
+  }, [navigation]);
 
   const close = () => {
     setSheet(null);
