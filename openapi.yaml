@@ -353,7 +353,7 @@ paths:
               type: object
               required: [name]
               properties:
-                name: { type: string, minLength: 1, maxLength: 64 }
+                name: { type: string, minLength: 1, maxLength: 64, description: "One line: no line breaks or control characters" }
       responses:
         "201":
           description: Team created
@@ -385,7 +385,7 @@ paths:
               type: object
               required: [name]
               properties:
-                name: { type: string, minLength: 1, maxLength: 64 }
+                name: { type: string, minLength: 1, maxLength: 64, description: "One line: no line breaks or control characters" }
       responses:
         "200":
           description: Team
@@ -652,7 +652,7 @@ paths:
               type: object
               required: [title]
               properties:
-                title: { type: string, minLength: 1, maxLength: 120 }
+                title: { type: string, minLength: 1, maxLength: 120, description: "One line: no line breaks or control characters" }
                 description: { type: string, maxLength: 2000 }
                 dueDate: { type: string, format: date }
                 assigneeId: { type: integer }
@@ -691,7 +691,7 @@ paths:
             schema:
               type: object
               properties:
-                title: { type: string, minLength: 1, maxLength: 120 }
+                title: { type: string, minLength: 1, maxLength: 120, description: "One line: no line breaks or control characters" }
                 description: { type: string, maxLength: 2000 }
                 dueDate: { type: string, format: date, nullable: true }
       responses:
@@ -809,7 +809,7 @@ paths:
               type: object
               required: [name, type]
               properties:
-                name: { type: string, minLength: 1, maxLength: 50, description: "1-50 characters after trimming, unique in the team ignoring case" }
+                name: { type: string, minLength: 1, maxLength: 50, description: "1-50 characters after trimming and removing a leading #, one line, unique in the team ignoring case" }
                 type: { $ref: "#/components/schemas/ChannelType" }
                 memberIds: { type: array, maxItems: 1000, items: { type: integer }, description: Private channels only }
       responses:
@@ -849,7 +849,7 @@ paths:
               type: object
               required: [name]
               properties:
-                name: { type: string, minLength: 1, maxLength: 50 }
+                name: { type: string, minLength: 1, maxLength: 50, description: "1-50 characters after trimming and removing a leading #, one line, unique in the team ignoring case" }
       responses:
         "200":
           description: Channel

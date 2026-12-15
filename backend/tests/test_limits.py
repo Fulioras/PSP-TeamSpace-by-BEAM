@@ -41,3 +41,23 @@ def test_rate_limiter_forgets_finished_windows():
     now[0] = 700.0
     limiter.hit("send:2", 10)
     assert len(limiter) == 1
+
+
+def test_names_and_titles_are_single_line(api):
+    owner = api.user("pijus")
+    assert api.call("POST", "/teams", owner, json={"name": "Vil\nkai"}).status_code == 400
+    team = api.team(owner)
+    assert api.call("PATCH", f"/teams/{team['id']}", owner, json={"name": "a b"}).status_code == 400
+
+    channels = f"/teams/{team['id']}/channels"
+    assert api.call("POST", channels, owner, json={"name": "de\tsign", "type": "PUBLIC"}).status_code == 400
+    created = api.call("POST", channels, owner, json={"name": "  #design ", "type": "PUBLIC"})
+    assert created.status_code == 201 and created.json()["name"] == "design"
+    assert api.call("POST", channels, owner, json={"name": "##", "type": "PUBLIC"}).status_code == 400
+    assert api.call("POST", channels, owner, json={"name": "#Design", "type": "PUBLIC"}).status_code == 409
+
+    tasks = f"/teams/{team['id']}/tasks"
+    assert api.call("POST", tasks, owner, json={"title": "Write\nreport"}).status_code == 400
+    task = api.call("POST", tasks, owner, json={"title": "Write report", "description": "Line one\nLine two"})
+    assert task.status_code == 201
+    assert api.call("PATCH", f"/tasks/{task.json()['id']}", owner, json={"title": "a\x00b"}).status_code == 400

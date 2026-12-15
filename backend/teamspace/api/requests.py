@@ -1,3 +1,4 @@
+import unicodedata
 from datetime import date
 from typing import Annotated, Literal
 
@@ -6,10 +7,30 @@ from pydantic import AfterValidator, Field, StringConstraints
 
 from ..contracts.schemas import ApiModel
 from ..domain.enums import Availability, ChannelType, DateFormat, DevicePlatform, TaskStatus, TimeFormat
+from ..domain.rules.names import FORBIDDEN_CATEGORIES
 
-TeamName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
-ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
-TaskTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+def _single_line(value: str) -> str:
+    """Names and titles are shown on one line in lists, headers, system messages and pushes."""
+    if any(unicodedata.category(char) in FORBIDDEN_CATEGORIES for char in value):
+        raise ValueError("Line breaks and control characters are not allowed.")
+    return value
+
+
+def _channel_name(value: str) -> str:
+    """Clients show channels as #name, so a typed "#design" is stored as "design" and not shown as ##design."""
+    value = value.lstrip("#").strip()
+    if not value:
+        raise ValueError("Must be 1-50 characters.")
+    return _single_line(value)
+
+
+TeamName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64),
+                     AfterValidator(_single_line)]
+ChannelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50),
+                        AfterValidator(_channel_name)]
+TaskTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120),
+                      AfterValidator(_single_line)]
 
 
 def _valid_email(value: str) -> str:
