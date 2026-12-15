@@ -120,7 +120,7 @@ paths:
               type: object
               required: [token]
               properties:
-                token: { type: string }
+                token: { type: string, maxLength: 256 }
       responses:
         "200": { $ref: "#/components/responses/LoginResult" }
         "400": { description: INVALID_VERIFICATION_TOKEN, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -139,7 +139,7 @@ paths:
               type: object
               required: [email]
               properties:
-                email: { type: string }
+                email: { type: string, maxLength: 254 }
       responses:
         "204": { description: Done }
         "429": { $ref: "#/components/responses/TooManyRequests" }
@@ -157,8 +157,8 @@ paths:
               type: object
               required: [email, password]
               properties:
-                email: { type: string }
-                password: { type: string }
+                email: { type: string, maxLength: 254 }
+                password: { type: string, maxLength: 128 }
       responses:
         "200": { $ref: "#/components/responses/LoginResult" }
         "401": { description: INVALID_CREDENTIALS, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
@@ -178,7 +178,7 @@ paths:
               type: object
               required: [refreshToken]
               properties:
-                refreshToken: { type: string }
+                refreshToken: { type: string, maxLength: 256 }
       responses:
         "200":
           description: New token pair
@@ -199,7 +199,7 @@ paths:
               type: object
               required: [refreshToken]
               properties:
-                refreshToken: { type: string }
+                refreshToken: { type: string, maxLength: 256 }
                 deviceId: { type: integer }
       responses:
         "204": { description: Logged out }
@@ -210,7 +210,7 @@ paths:
       description: Used by the registration form while typing.
       security: []
       parameters:
-        - { name: tag, in: query, required: true, schema: { type: string } }
+        - { name: tag, in: query, required: true, schema: { type: string, maxLength: 64 } }
       responses:
         "200":
           description: Result
@@ -596,7 +596,7 @@ paths:
               type: object
               required: [code]
               properties:
-                code: { type: string }
+                code: { type: string, maxLength: 32 }
       responses:
         "200":
           description: Joined as Member
@@ -811,7 +811,7 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 50, description: "1-50 characters after trimming, unique in the team ignoring case" }
                 type: { $ref: "#/components/schemas/ChannelType" }
-                memberIds: { type: array, items: { type: integer }, description: Private channels only }
+                memberIds: { type: array, maxItems: 1000, items: { type: integer }, description: Private channels only }
       responses:
         "201":
           description: Channel created

@@ -23,6 +23,11 @@ def _valid_email(value: str) -> str:
 
 
 Email = Annotated[str, Field(max_length=254), AfterValidator(_valid_email)]
+# Inputs that are only looked up get an upper bound too, so a client cannot make the server hash, normalize or
+# store (as a rate-limit key) a string of any size.
+LookupEmail = Annotated[str, Field(max_length=254)]
+Password = Annotated[str, Field(max_length=128)]
+Secret = Annotated[str, Field(max_length=256)]
 
 
 class RegisterIn(ApiModel):
@@ -33,20 +38,20 @@ class RegisterIn(ApiModel):
 
 
 class TokenIn(ApiModel):
-    token: str
+    token: Secret
 
 
 class EmailIn(ApiModel):
-    email: str
+    email: LookupEmail
 
 
 class LoginIn(ApiModel):
-    email: str
-    password: str
+    email: LookupEmail
+    password: Password
 
 
 class RefreshIn(ApiModel):
-    refresh_token: str | None = None
+    refresh_token: Secret | None = None
 
 
 class LogoutIn(RefreshIn):
@@ -82,7 +87,7 @@ class UserIdIn(ApiModel):
 
 
 class JoinIn(ApiModel):
-    code: str
+    code: Annotated[str, Field(max_length=32)]
 
 
 class TaskCreateIn(ApiModel):
@@ -110,21 +115,25 @@ class StatusIn(ApiModel):
 class ChannelCreateIn(ApiModel):
     name: ChannelName
     type: ChannelType
-    member_ids: list[int] = []
+    member_ids: Annotated[list[int], Field(max_length=1000)] = []
 
 
 class ChannelRenameIn(ApiModel):
     name: ChannelName
 
 
+# The 1-4000 character rule is checked after trimming (spec 5.2); this only caps the raw input.
+MessageContent = Annotated[str, Field(max_length=8000)]
+
+
 class MessageIn(ApiModel):
-    content: str
+    content: MessageContent
     client_message_id: Annotated[str, Field(min_length=1, max_length=64)]
     parent_id: int | None = None
 
 
 class MessageEditIn(ApiModel):
-    content: str
+    content: MessageContent
 
 
 class EmojiIn(ApiModel):

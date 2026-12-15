@@ -5,7 +5,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections import defaultdict, deque
+from collections import deque
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from email.message import EmailMessage
@@ -149,26 +149,52 @@ class ExpoPushSender:
 
 
 class MemoryRateLimiter:
-    def __init__(self) -> None:
-        self._hits: dict[str, deque[float]] = defaultdict(deque)
+    """Sliding-window limiter in process memory.
+
+    Keys include user input (``login:<email>``), so a key is dropped as soon as its window is empty, and all keys
+    are swept now and then; otherwise every email ever tried would stay in memory until a restart.
+    """
+
+    SWEEP_EVERY = 60.0
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._hits: dict[str, tuple[int, deque[float]]] = {}
         self._lock = threading.Lock()
+        self._clock = clock
+        self._last_sweep = clock()
 
     def retry_after(self, key: str, limit: int, window_seconds: int) -> int | None:
         with self._lock:
             hits = self._prune(key, window_seconds)
             if len(hits) < limit:
                 return None
-            return max(1, int(hits[0] + window_seconds - time.monotonic()) + 1)
+            return max(1, int(hits[0] + window_seconds - self._clock()) + 1)
 
     def hit(self, key: str, window_seconds: int) -> None:
         with self._lock:
-            self._prune(key, window_seconds).append(time.monotonic())
+            now = self._clock()
+            hits = self._prune(key, window_seconds)
+            hits.append(now)
+            self._hits[key] = (window_seconds, hits)
+            if now - self._last_sweep >= self.SWEEP_EVERY:
+                self._sweep(now)
+
+    def __len__(self) -> int:
+        return len(self._hits)
 
     def _prune(self, key: str, window_seconds: int) -> deque[float]:
-        hits = self._hits[key]
-        while hits and hits[0] <= time.monotonic() - window_seconds:
+        _, hits = self._hits.get(key, (window_seconds, deque()))
+        cutoff = self._clock() - window_seconds
+        while hits and hits[0] <= cutoff:
             hits.popleft()
+        if not hits:
+            self._hits.pop(key, None)
         return hits
+
+    def _sweep(self, now: float) -> None:
+        self._last_sweep = now
+        for key in [key for key, (window, hits) in self._hits.items() if not hits or hits[-1] <= now - window]:
+            del self._hits[key]
 
 
 LOOKALIKES = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s"})

@@ -81,7 +81,7 @@ def logout(body: rq.LogoutIn, user: CurrentUser, response: Response, c: AppConta
 
 
 @api.get("/users/tag-available", response_model=TagAvailableOut)
-def tag_available(tag: Annotated[str, Query()], c: AppContainer) -> TagAvailableOut:
+def tag_available(tag: Annotated[str, Query(max_length=64)], c: AppContainer) -> TagAvailableOut:
     return TagAvailableOut(available=c.auth.tag_available(tag))
 
 
