@@ -37,10 +37,10 @@ export default function RegisterScreen({ navigation }: ScreenProps<"Register">) 
   return (
     <Screen scroll>
       <Title>Create an account</Title>
-      <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+      <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" maxLength={254} />
       <Field label="Tag" value={tag} onChangeText={setTag} autoCapitalize="none" autoCorrect={false} hint={tagHint} maxLength={32} />
       <Field label="Display name (optional)" value={displayName} onChangeText={setDisplayName} maxLength={32} hint="Shown next to your messages. Your tag is used when empty." />
-      <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry hint="8-128 characters" autoComplete="new-password" />
+      <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry hint="8-128 characters" autoComplete="new-password" maxLength={128} />
       <Button
         title="Create account"
         onPress={() => register.mutate()}

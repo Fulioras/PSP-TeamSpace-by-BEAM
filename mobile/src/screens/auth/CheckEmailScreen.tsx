@@ -28,7 +28,7 @@ export default function CheckEmailScreen({ navigation, route }: ScreenProps<"Che
       <Button title="Resend email" variant="secondary" onPress={() => resend.mutate()} loading={resend.isPending} />
       <ErrorText error={resend.error} />
       <Caption style={{ marginTop: 24, marginBottom: 8 }}>Opened the email on another device? Paste the link here.</Caption>
-      <Field label="Confirmation link" value={link} onChangeText={setLink} autoCapitalize="none" autoCorrect={false} />
+      <Field label="Confirmation link" value={link} onChangeText={setLink} autoCapitalize="none" autoCorrect={false} maxLength={1024} />
       <Button title="Confirm" onPress={() => navigation.navigate("VerifyEmail", { token: tokenFrom(link) })} disabled={!link.trim()} />
       <Button title="Back to log in" variant="ghost" style={{ marginTop: 12 }} onPress={() => navigation.navigate("Login")} />
     </Screen>

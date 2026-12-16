@@ -75,7 +75,7 @@ export default function ProfileScreen(_: ScreenProps<"Profile">) {
         value={timeFormat}
         onChange={setTimeFormat}
       />
-      <Field label="Time zone" value={timeZone} onChangeText={setTimeZone} placeholder="Device time zone" autoCapitalize="none" hint="IANA name, e.g. Europe/Vilnius. Empty uses the phone's time zone." />
+      <Field label="Time zone" value={timeZone} onChangeText={setTimeZone} placeholder="Device time zone" autoCapitalize="none" autoCorrect={false} maxLength={64} hint="IANA name, e.g. Europe/Vilnius. Empty uses the phone's time zone." />
       <Caption style={{ marginBottom: 12 }}>Preview: {formatDateTime(new Date().toISOString(), { ...me, dateFormat, timeFormat, timeZone: timeZone.trim() || null })}</Caption>
       {save.isSuccess && <Notice>Saved.</Notice>}
       <Button title="Save" onPress={() => save.mutate()} loading={save.isPending} disabled={!displayName.trim()} />

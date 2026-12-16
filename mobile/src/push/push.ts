@@ -41,12 +41,18 @@ async function forgetDevice(): Promise<{ deviceId?: number }> {
   return stored ? { deviceId: Number(stored) } : {};
 }
 
+// The last tapped push stays available for the whole app run, so without this a logout and login (or a
+// remount of the signed-in tree) would open the same message again.
+const handled = new Set<string>();
+
 type PushData = { teamId?: number; channelId?: number; messageId?: number; taskId?: number; notificationId?: number };
 
 /** Tapping a push opens the channel around the message, or the task (spec 2.13), and marks it read. */
 function openFromPush(response: Notifications.NotificationResponse) {
+  const id = response.notification.request.identifier;
   const data = (response.notification.request.content.data ?? {}) as PushData;
-  if (!data.teamId || !navigationRef.isReady()) return;
+  if (handled.has(id) || !data.teamId || !navigationRef.isReady()) return;
+  handled.add(id);
   if (data.notificationId) {
     void api.PATCH("/notifications/{notificationId}", { params: { path: { notificationId: data.notificationId } }, body: { isRead: true } }).catch(() => undefined);
   }

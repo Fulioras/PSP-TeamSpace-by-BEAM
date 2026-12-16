@@ -7,6 +7,8 @@ import { colors } from "../../components/ui";
 import { realtime } from "../../realtime/connection";
 import { appendMessage, applyMessageChange, updateMessages } from "../../realtime/messages";
 
+const MAX_LENGTH = 4000;
+
 const TYPING_INTERVAL = 3000;
 
 type Props = {
@@ -170,6 +172,11 @@ export default function Composer({ channelId, placeholder, replyTo, onCancelRepl
         </View>
       )}
       {error ? <Text style={styles.error}>{error}</Text> : null}
+      {text.length >= MAX_LENGTH - 200 && (
+        <Text style={[styles.counter, text.length >= MAX_LENGTH && { color: colors.danger }]}>
+          {text.length} / {MAX_LENGTH}
+        </Text>
+      )}
       <View style={styles.box}>
         <TextInput
           ref={input}
@@ -178,7 +185,7 @@ export default function Composer({ channelId, placeholder, replyTo, onCancelRepl
           placeholder={placeholder}
           placeholderTextColor={colors.muted}
           value={text}
-          maxLength={4000}
+          maxLength={MAX_LENGTH}
           onChangeText={change}
           accessibilityLabel="Write a message"
         />
@@ -191,6 +198,7 @@ export default function Composer({ channelId, placeholder, replyTo, onCancelRepl
 }
 
 export const styles = StyleSheet.create({
+  counter: { color: colors.muted, fontSize: 12, textAlign: "right", marginBottom: 4 },
   wrap: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 6, backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line },
   box: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
   input: {

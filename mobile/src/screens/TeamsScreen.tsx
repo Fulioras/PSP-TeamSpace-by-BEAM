@@ -101,7 +101,7 @@ export default function TeamsScreen({ navigation, route }: ScreenProps<"Teams">)
         <ErrorText error={create.error} />
       </Sheet>
       <Sheet visible={sheet === "join"} title="Join team" onClose={close}>
-        <Field label="Invite code" value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} placeholder="K7Q2M9XA" autoFocus />
+        <Field label="Invite code" value={code} onChangeText={setCode} autoCapitalize="characters" autoCorrect={false} placeholder="K7Q2M9XA" maxLength={16} autoFocus />
         <Button title="Join" onPress={() => join.mutate()} loading={join.isPending} disabled={!normalizeCode(code)} />
         <ErrorText error={join.error} />
       </Sheet>

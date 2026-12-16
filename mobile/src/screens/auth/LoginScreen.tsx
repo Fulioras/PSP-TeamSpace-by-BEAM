@@ -21,8 +21,8 @@ export default function LoginScreen({ navigation, route }: ScreenProps<"Login">)
       <Title style={{ fontSize: 30, marginTop: 24 }}>TeamSpace</Title>
       <Caption style={{ marginBottom: 24 }}>Channels, tasks and your team in one place.</Caption>
       {route.params?.notice ? <Notice>{route.params.notice}</Notice> : null}
-      <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" />
-      <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" textContentType="password" onSubmitEditing={() => login.mutate()} />
+      <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" maxLength={254} />
+      <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" textContentType="password" maxLength={128} onSubmitEditing={() => login.mutate()} />
       <Button title="Log in" onPress={() => login.mutate()} loading={login.isPending} disabled={!email || !password} />
       {notVerified ? (
         <>
