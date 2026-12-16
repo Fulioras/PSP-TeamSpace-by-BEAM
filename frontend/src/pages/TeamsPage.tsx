@@ -69,7 +69,7 @@ export default function TeamsPage() {
         </form>
         <form className="card" onSubmit={submit(join)}>
           <h2 className="section-title mb-3">Join team</h2>
-          <input className="input mb-3 uppercase" placeholder="K7Q2-M9XA" value={code} onChange={(e) => setCode(e.target.value)} required />
+          <input className="input mb-3 uppercase" placeholder="K7Q2-M9XA" value={code} onChange={(e) => setCode(e.target.value)} maxLength={16} autoComplete="off" spellCheck={false} required />
           <button className="btn-primary" disabled={join.isPending}>
             Join team
           </button>

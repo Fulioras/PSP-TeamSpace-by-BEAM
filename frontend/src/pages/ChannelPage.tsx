@@ -13,6 +13,7 @@ import { realtime } from "../realtime/connection";
 import { useTyping } from "../realtime/typing";
 
 const TYPING_INTERVAL = 3000;
+const MAX_MESSAGE_LENGTH = 4000;
 const HIGHLIGHT_MS = 2000;
 const GROUP_MS = 5 * 60_000;
 
@@ -136,19 +137,30 @@ function Composer({ channelId, channelName, replyTo, onCancelReply }: { channelI
     void deliver(content, parentId, clientMessageId);
   };
 
+  const options = suggestions?.items ?? [];
+  const showChannel = !!suggestions?.canMentionChannel && "channel".startsWith(mentionQuery.toLowerCase());
+  const showSuggestions = mentionQuery.length >= 3 && (options.length > 0 || showChannel);
+
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Enter that confirms an IME composition (Japanese, Chinese, some mobile keyboards) must not send.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (showSuggestions && (event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
+      event.preventDefault();
+      pickMention(showChannel ? "channel" : options[0]);
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       send();
     }
   };
 
-  const options = suggestions?.items ?? [];
+  const nearLimit = text.length >= MAX_MESSAGE_LENGTH - 200;
   return (
     <div className="relative px-5">
-      {mentionQuery.length >= 3 && (options.length > 0 || suggestions?.canMentionChannel) && (
+      {showSuggestions && (
         <ul className="popover absolute bottom-full left-5 z-20 mb-1 w-64 overflow-hidden">
-          {suggestions?.canMentionChannel && "channel".startsWith(mentionQuery.toLowerCase()) && (
+          {showChannel && (
             <li>
               <button className="row" onClick={() => pickMention("channel")}>
                 @channel <span className="text-muted">notify everyone</span>
@@ -181,7 +193,7 @@ function Composer({ channelId, channelName, replyTo, onCancelReply }: { channelI
           aria-label="Write a message"
           placeholder={`Message ${channelName}`}
           value={text}
-          maxLength={4000}
+          maxLength={MAX_MESSAGE_LENGTH}
           onChange={(e) => change(e.target.value)}
           onKeyDown={keyDown}
         />
@@ -189,6 +201,11 @@ function Composer({ channelId, channelName, replyTo, onCancelReply }: { channelI
           <SendHorizontal size={16} />
         </button>
       </div>
+      {nearLimit && (
+        <p className={`caption mt-1 text-right ${text.length >= MAX_MESSAGE_LENGTH ? "text-danger" : ""}`}>
+          {text.length} / {MAX_MESSAGE_LENGTH}
+        </p>
+      )}
       {error && <p className="error-text mt-1">{error}</p>}
     </div>
   );

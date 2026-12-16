@@ -76,6 +76,7 @@ export default function MessageItem({ message, me, isManager, highlighted, compa
     },
     onError: fail,
   });
+  const canSave = !!draft.trim() && draft.trim() !== message.content && !edit.isPending;
   const remove = useMutation({
     mutationFn: () => unwrap(api.DELETE("/messages/{messageId}", { params: { path: { messageId } } })),
     onSuccess: store,
@@ -160,9 +161,22 @@ export default function MessageItem({ message, me, isManager, highlighted, compa
           <p className="text-body italic text-muted">Message deleted</p>
         ) : editing ? (
           <div>
-            <textarea className="input" value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={4000} rows={3} />
+            <textarea
+              className="input"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              maxLength={4000}
+              rows={3}
+              autoFocus
+              aria-label="Edit message"
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Escape") setEditing(false);
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canSave) edit.mutate();
+              }}
+            />
             <div className="mt-1 flex gap-2">
-              <button className="btn-primary" disabled={!draft.trim() || draft.trim() === message.content || edit.isPending} onClick={() => edit.mutate()}>
+              <button className="btn-primary" disabled={!canSave} onClick={() => edit.mutate()} title="Save (Ctrl+Enter)">
                 Save
               </button>
               <button className="btn-secondary" onClick={() => setEditing(false)}>
